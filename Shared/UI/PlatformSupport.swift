@@ -16,6 +16,11 @@ enum PlatformSupport {
         false
         #endif
     }
+    static func successFeedback() {
+        #if !targetEnvironment(macCatalyst)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        #endif
+    }
     static func lightFeedback() {
         #if !targetEnvironment(macCatalyst)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()

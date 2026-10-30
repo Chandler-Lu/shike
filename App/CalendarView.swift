@@ -18,10 +18,12 @@ struct CalendarScreen: View {
     @State private var loading = false
     @State private var queryCache: CalendarWindowCache?
     @State private var dayCache = CalendarDayCache()
+    @State private var positionedInitially = false
+    @State private var pageWidth: CGFloat = 0
     @State private var pageOffset: CGFloat = 0
     @State private var settlingPage = false
     @State private var pagingRevision = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.notebookReduceMotion) private var reduceMotion
     @State private var filter = false
     @State private var selected: CalendarEventSnapshot?
     @State private var dayList: Date?
@@ -58,7 +60,7 @@ struct CalendarScreen: View {
                     Button("允许访问系统日历") { Task { do { try await calendars.requestAccess() } catch { self.error = error.localizedDescription } } }
                         .font(.subheadline).frame(minHeight: 44).accessibilityIdentifier("calendarGrantAccess")
                 }
-                timeline.overlay(alignment: .topTrailing) {
+                timeline.animation(NotebookMotion.layout(reduceMotion), value: count).overlay(alignment: .topTrailing) {
                     if loading { ProgressView().padding(8).accessibilityLabel("正在读取日历").allowsHitTesting(false) }
                 }
             }.padding(.top, 4)
@@ -165,13 +167,13 @@ struct CalendarScreen: View {
             .labelsHidden().environment(\.timeZone, zone)
     }
     private var previousPage: some View {
-        Button { move(-count) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel("上一页")
+        Button { turnPage(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.buttonStyle(PaperButtonStyle()).accessibilityLabel("上一页")
     }
     private var nextPage: some View {
-        Button { move(count) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.accessibilityLabel("下一页")
+        Button { turnPage(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.buttonStyle(PaperButtonStyle()).accessibilityLabel("下一页")
     }
     private var todayButton: some View {
-        Button("今天") { date = .now }.accessibilityIdentifier("calendarToday")
+        Button("今天") { withAnimation(reduceMotion ? nil : NotebookMotion.state(false)) { date = .now } }.buttonStyle(PaperButtonStyle()).accessibilityIdentifier("calendarToday")
     }
     private var timeline: some View {
         GeometryReader { geometry in
@@ -203,7 +205,7 @@ struct CalendarScreen: View {
                     pageStrip(width: width + 42, paging: paging) { pageDays, page in
                         HStack(alignment: .top, spacing: 0) {
                             if allDayRows > 2 {
-                                Button { allDayExpanded.toggle() } label: {
+                                Button { withAnimation(NotebookMotion.layout(reduceMotion)) { allDayExpanded.toggle() } } label: {
                                     VStack(spacing: 4) {
                                         Text("全天").font(.caption2)
                                         Image(systemName: allDayExpanded ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold))
@@ -254,7 +256,7 @@ struct CalendarScreen: View {
                                     }
                                 }
                             }.padding(.top, 6)
-                        }.onAppear { scroll.scrollTo(8, anchor: .top) }
+                        }.onAppear { if !positionedInitially { scroll.scrollTo(8, anchor: .top); positionedInitially = true } }
                     }
                 }.frame(width: width + 42)
             }.accessibilityIdentifier("calendarTimeline")
@@ -266,7 +268,8 @@ struct CalendarScreen: View {
                     guard drag == nil, Date.now >= ignoreEventTapsUntil, !showsSummary else { pageOffset = 0; return }
                     finishPaging(distance: distance, velocity: velocity, width: width + 42)
                 }))
-                .onChange(of: geometry.size) { _, _ in cancelGeometryDependentInteraction() }
+                .onAppear { pageWidth = width + 42 }
+                .onChange(of: geometry.size) { _, _ in pageWidth = width + 42; cancelGeometryDependentInteraction() }
         }
     }
     private func cancelGeometryDependentInteraction() {
@@ -289,11 +292,11 @@ struct CalendarScreen: View {
     private func finishPaging(distance: CGFloat, velocity: CGFloat, width: CGFloat) {
         let direction = CalendarPaging.direction(distance: distance, velocity: velocity, width: width)
         guard direction != 0 else {
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { pageOffset = 0 }; return
+            withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.9)) { pageOffset = 0 }; return
         }
         settlingPage = true
         let revision = pagingRevision
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18), completionCriteria: .logicallyComplete) {
+        withAnimation(reduceMotion ? nil : NotebookMotion.page(false), completionCriteria: .logicallyComplete) {
             pageOffset = -CGFloat(direction) * width
         } completion: {
             guard revision == pagingRevision else { return }
@@ -478,7 +481,9 @@ struct CalendarScreen: View {
                         try calendars.reschedule(event, to: current.interval)
                         // Keep the drop position visible while the background query catches up.
                         if let index = events.firstIndex(where: { $0.id == event.id }) {
-                            events[index].start = current.interval.start; events[index].end = current.interval.end
+                            withAnimation(NotebookMotion.state(reduceMotion)) {
+                                events[index].start = current.interval.start; events[index].end = current.interval.end
+                            }
                         }
                         PlatformSupport.lightFeedback()
                     } catch { self.error = error.localizedDescription }
@@ -493,6 +498,11 @@ struct CalendarScreen: View {
     private func time(_ value: Date) -> String { value.formatted(.dateTime.hour().minute().inTimeZone(zone)) }
     private func eventLabel(_ event: CalendarEventSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 6) { Text(event.title); Text(event.allDay ? "全天" : "\(time(event.start)) – \(time(event.end))").font(.caption).foregroundStyle(Notebook.secondaryInk) }
+    }
+    private func turnPage(_ direction: Int) {
+        guard !settlingPage, drag == nil else { return }
+        guard pageWidth > 0 else { move(direction * count); return }
+        finishPaging(distance: -CGFloat(direction) * pageWidth, velocity: 0, width: pageWidth)
     }
     private func move(_ days: Int) { date = calendar.date(byAdding: .day, value: days, to: date)! }
     private func load() async {

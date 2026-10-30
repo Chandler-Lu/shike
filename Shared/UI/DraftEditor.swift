@@ -17,6 +17,10 @@ struct DraftEditor: View {
     var reviewStep: DraftReviewStep? = nil
     var calendarCreation = false
     let onSave: (EventDraft) throws -> Void
+    @State private var originalDraft: EventDraft?
+    @State private var discardRequested = false
+    private var hasUnsavedChanges: Bool { originalDraft.map { $0 != draft } ?? false }
+    private func requestClose() { if hasUnsavedChanges { discardRequested = true } else { dismiss() } }
     @State private var errorMessage: String?
     @State private var confirmInterrupted = false
     @FocusState private var textFocused: Bool
@@ -37,6 +41,8 @@ struct DraftEditor: View {
                 editorContent
                     .navigationTitle(calendarCreation ? "新增日程" : draft.isSaved ? "修改日程" : "日程草稿")
             }.tint(Notebook.accent)
+                .onAppear { if originalDraft == nil { originalDraft = draft } }
+                .protectUnsavedChanges(hasUnsavedChanges, confirmation: $discardRequested) { dismiss() }
         }
     }
 
@@ -163,7 +169,7 @@ struct DraftEditor: View {
             .toolbar {
                 if reviewStep == nil {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("取消") { dismiss() }.accessibilityIdentifier("cancelEditing")
+                        Button("取消", action: requestClose).keyboardShortcut(.cancelAction).accessibilityIdentifier("cancelEditing")
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(calendarCreation ? "加入日历" : draft.isSaved ? "保存修改" : "完成") {

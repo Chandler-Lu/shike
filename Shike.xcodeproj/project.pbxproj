@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		00CC219540E36165321C6506 /* ShikeCore in Frameworks */ = {isa = PBXBuildFile; productRef = 696CDAB49E6E0CBE507C3F48 /* ShikeCore */; };
 		04151439794410722AEAA05B /* CalendarInteractionUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 117492F417F0CAEDDBC16244 /* CalendarInteractionUITests.swift */; };
+		07A1B3F02B7CA5460C3794D4 /* NotebookMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B6785D648AF12C17BDF798D /* NotebookMotion.swift */; };
 		08E6E49EF4C50BE8C98E3744 /* ModelBackgroundProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93ABF202463487472A4CE403 /* ModelBackgroundProbe.swift */; };
 		08FDB321CFE55AD071EDFE2B /* CalendarInteractionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11B163AF3CEB77A0ADD98920 /* CalendarInteractionTests.swift */; };
 		093C4F05D958637C3AE01ECD /* ImageStaging.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9210D5B422ADC590BAE7E008 /* ImageStaging.swift */; };
@@ -45,6 +46,7 @@
 		3CCDABC9C300599837B7FEB6 /* ShikeCore in Frameworks */ = {isa = PBXBuildFile; productRef = 712315AD433DE1F47C2F73E8 /* ShikeCore */; };
 		3E2DD597FE589EAE30FBE223 /* CalendarInteraction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E448593A24867396509F70B /* CalendarInteraction.swift */; };
 		4043B12F2D0FC3D29FA1B856 /* ShikeCore in Frameworks */ = {isa = PBXBuildFile; productRef = B6A444CFB89A5ACA8A3D4753 /* ShikeCore */; };
+		421C9D0A25A4554EDA5E9D4E /* NotebookMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B6785D648AF12C17BDF798D /* NotebookMotion.swift */; };
 		424A73ED6AFFA71C2EA665C9 /* CountdownNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CDB142F23B64BF91E8F5289 /* CountdownNotifications.swift */; };
 		450337C5967DC8BEC45322EC /* ImportFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A3930148D3113806292EABE /* ImportFlowView.swift */; };
 		45A2676220362530D2FFF15B /* ShikeCore in Frameworks */ = {isa = PBXBuildFile; productRef = 71D17EA20ED2A809CBE06694 /* ShikeCore */; };
@@ -281,6 +283,7 @@
 		580D155C3B216207BAE781BB /* CountdownCompanionPublisher.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CountdownCompanionPublisher.swift; path = App/CountdownCompanionPublisher.swift; sourceTree = "<group>"; };
 		5877F0C5B429C00ADF26BEC3 /* PlanningView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlanningView.swift; path = Shared/UI/PlanningView.swift; sourceTree = "<group>"; };
 		59FE8E7DBF9D7CB54838E7E8 /* ItemLoader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ItemLoader.swift; path = Shared/Services/ItemLoader.swift; sourceTree = "<group>"; };
+		5B6785D648AF12C17BDF798D /* NotebookMotion.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = NotebookMotion.swift; path = Shared/UI/NotebookMotion.swift; sourceTree = "<group>"; };
 		5E0D6E3070D4E21F87DA62C7 /* ShikeWatchWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShikeWatchWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		5E181803BEE22B8DE18B47AD /* Shared/Services/PrivacyConsent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/Services/PrivacyConsent.swift; sourceTree = "<group>"; };
 		64541B1C2F8F49BB75B51FDE /* ShikeWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ShikeWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -502,6 +505,7 @@
 				F4177A19018749078D7D0713 /* ModelJobTests.swift */,
 				E4DEC34B0DB0392625DBA6D7 /* ImportSuccessFeedback.swift */,
 				761B6D80FAF87BF63CF088BA /* ReviewPageContainer.swift */,
+				5B6785D648AF12C17BDF798D /* NotebookMotion.swift */,
 			);
 			sourceTree = "<group>";
 		};
@@ -968,6 +972,7 @@
 				27825B5F9F61ED0CE21A6FFE /* ShortcutInbox.swift in Sources */,
 				512212F164E798E8429FF5D4 /* ImportSuccessFeedback.swift in Sources */,
 				C7D20EA5B3660BA7D05892ED /* ReviewPageContainer.swift in Sources */,
+				421C9D0A25A4554EDA5E9D4E /* NotebookMotion.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1033,6 +1038,7 @@
 				08E6E49EF4C50BE8C98E3744 /* ModelBackgroundProbe.swift in Sources */,
 				81AA00A7EBF0645E68C43DAE /* ImportSuccessFeedback.swift in Sources */,
 				195B1BB9B218C6569B07F7C4 /* ReviewPageContainer.swift in Sources */,
+				07A1B3F02B7CA5460C3794D4 /* NotebookMotion.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

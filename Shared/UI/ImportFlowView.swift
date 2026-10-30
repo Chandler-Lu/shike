@@ -13,13 +13,13 @@ extension View {
 
 private struct ExtractedResultsScrolling: ViewModifier {
     @ObservedObject var controller: ImportController
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.notebookReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         ScrollViewReader { scroll in
             content.onChange(of: controller.extractionSuccessID) { _, successID in
                 guard successID != nil, !controller.showsPlanning, !controller.session.drafts.isEmpty else { return }
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
+                withAnimation(reduceMotion ? nil : NotebookMotion.page(reduceMotion)) {
                     scroll.scrollTo(ImportResultsAnchor.summary(controller.session.id), anchor: .top)
                 }
             }
@@ -28,6 +28,7 @@ private struct ExtractedResultsScrolling: ViewModifier {
 }
 
 struct ImportFlowView: View {
+    @Environment(\.notebookReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.workspaceWidth) private var workspaceWidth
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -42,6 +43,8 @@ struct ImportFlowView: View {
     var voicePreparing = false
     var voiceFinishing = false
     var voiceInputEnabled = true
+    var sourceActions: AnyView? = nil
+    var pasteAction: AnyView? = nil
     @State private var isEditing = false
     @State private var editing: EventDraft?
     @State private var batchCalendar = ""
@@ -72,26 +75,28 @@ struct ImportFlowView: View {
                             .focused($textFocused).accessibilityIdentifier(isExtension ? "share-sourceText" : "sourceText")
                             .disabled(sourceEditingDisabled)
                     }.font(.body)
-                    HStack(spacing: 5) {
-                        Button { controller.refreshReferenceDate() } label: {
+                    Button { controller.refreshReferenceDate() } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: "clock").fixedSize()
                                 Text("相对日期按 \(referenceDateText) 理解")
                                     .lineLimit(1).minimumScaleFactor(0.7).allowsTightening(true)
-                            }.frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                            }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(.plain).font(.caption).foregroundStyle(Notebook.secondaryInk)
                             .disabled(sourceEditingDisabled || controller.review != nil || controller.consentRequest != nil)
                             .accessibilityHint("点击更新为当前时间，之后提取时生效")
                             .accessibilityValue(controller.session.effectiveReferenceDate.formatted(.iso8601))
                             .accessibilityIdentifier("refreshReferenceDate")
+                    HStack(spacing: 5) {
+                        if let sourceActions { sourceActions }
                         Spacer(minLength: 0)
+                        if let pasteAction { pasteAction }
                         if let onVoiceInput {
                             Button { textFocused = false; onVoiceInput() } label: {
                                 Group {
                                     if voicePreparing || voiceFinishing { ProgressView() }
                                     else { Image(systemName: voiceRecording ? "stop.circle.fill" : "mic") }
                                 }.font(.system(size: 18, weight: .medium)).frame(width: 44, height: 44)
-                            }.buttonStyle(.plain).foregroundStyle(voiceRecording ? Notebook.red : Notebook.accent)
+                            }.buttonStyle(PaperButtonStyle()).foregroundStyle(voiceRecording ? Notebook.red : Notebook.accent)
                                 .disabled(!voiceInputEnabled || voicePreparing || voiceFinishing)
                                 .accessibilityLabel(voiceRecording ? "停止语音输入" : "语音输入").accessibilityIdentifier("voiceInput")
                         }
@@ -134,7 +139,7 @@ struct ImportFlowView: View {
                     Text(busy).font(.subheadline)
                     Spacer()
                     if !busy.contains("加入日历") { Button("取消") { controller.cancel() } }
-                }.padding(.vertical, 9).accessibilityIdentifier("progress")
+                }.padding(.vertical, 9).frame(minHeight: 100, alignment: .center).accessibilityIdentifier("progress")
             } else if controller.session.savedCount == 0 {
                 HStack {
                     Text("日程类别").font(.subheadline)
@@ -400,6 +405,7 @@ struct ImportFlowView: View {
                     } else {
                         Button { binding.wrappedValue.selected.toggle() } label: { selection }
                             .buttonStyle(.plain)
+                            .animation(NotebookMotion.state(reduceMotion), value: draft.selected)
                             .accessibilityLabel(draft.selected ? "取消选择 \(draft.title)" : "选择 \(draft.title)")
                             .accessibilityValue(draft.selected ? "已选择" : "未选择")
                             .accessibilitySortPriority(1)

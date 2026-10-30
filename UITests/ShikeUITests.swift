@@ -26,6 +26,7 @@ final class ShikeUITests: XCTestCase {
         XCTAssertEqual(peach.value as? String, "已选择")
         app.buttons["countdownColor-cream"].tap()
         app.buttons["cancelCountdownEditing"].tap()
+        app.buttons["放弃修改"].firstMatch.tap()
         XCTAssertTrue(app.buttons["cancelCountdownEditing"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(edit.waitForExistence(timeout: 5)); edit.tap()
         revealInCountdownSheet(peach, app: app)
@@ -184,7 +185,8 @@ final class ShikeUITests: XCTestCase {
 
     func testCountdownCategoriesAndReminderEditor() {
         let app = launchExample(); app.tabBars.buttons["倒数日"].tap()
-        app.buttons["管理倒数日分类"].tap()
+        app.buttons["countdownActions"].tap()
+        app.buttons["管理分组"].tap()
         let field = app.textFields["countdownCategoryName"]
         XCTAssertTrue(field.waitForExistence(timeout: 5)); field.tap(); field.typeText("CustomCategory")
         app.buttons["添加分类"].tap()
@@ -204,6 +206,7 @@ final class ShikeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["按倒数日时区提醒。保存时会请求本设备的通知权限。"].exists)
         capture("countdown-editor", app: app)
         app.navigationBars["记下一个日子"].buttons["取消"].tap()
+        app.buttons["放弃修改"].firstMatch.tap()
         XCTAssertFalse(app.staticTexts["ReminderMarker"].exists)
     }
 
@@ -371,8 +374,6 @@ final class ShikeUITests: XCTestCase {
         revealForReview(expand, app: app)
         expand.tap()
         let editor = app.textViews["expanded-sourceText"]
-        XCTAssertFalse(editor.waitForExistence(timeout: 1), "A single tap must not interrupt normal editing")
-        expand.doubleTap()
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         XCTAssertEqual(editor.value as? String, original)
         editor.tap(); editor.typeText("\nExpandedSourceMarker\nAnother paragraph")
@@ -384,7 +385,7 @@ final class ShikeUITests: XCTestCase {
         XCTAssertTrue(source.waitForExistence(timeout: 5))
         XCTAssertTrue((source.value as? String)?.contains("ExpandedSourceMarker") == true)
         let edited = source.value as? String
-        revealForReview(expand, app: app); expand.doubleTap()
+        revealForReview(expand, app: app); expand.tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         XCTAssertEqual(editor.value as? String, edited)
         editor.tap(); editor.typeText(" SwipeDismissMarker")
@@ -410,7 +411,7 @@ final class ShikeUITests: XCTestCase {
             XCTAssertTrue(source.waitForExistence(timeout: 5))
             let original = source.value as? String
             let expand = app.buttons["expand-promptText"]
-            revealForReview(expand, app: app); expand.doubleTap()
+            revealForReview(expand, app: app); expand.tap()
             let editor = app.textViews["expanded-promptText"]
             XCTAssertTrue(editor.waitForExistence(timeout: 5))
             XCTAssertEqual(editor.value as? String, original)
@@ -424,7 +425,7 @@ final class ShikeUITests: XCTestCase {
             revealForReview(edit, app: app); edit.tap()
             XCTAssertTrue(source.waitForExistence(timeout: 5))
             XCTAssertEqual(source.value as? String, original)
-            revealForReview(expand, app: app); expand.doubleTap()
+            revealForReview(expand, app: app); expand.tap()
             XCTAssertTrue(editor.waitForExistence(timeout: 5))
             editor.tap(); editor.typeText(" SavedExpanded-\(purpose)")
             app.buttons["collapse-promptText"].tap()

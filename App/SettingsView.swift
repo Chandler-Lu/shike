@@ -2,6 +2,7 @@ import SwiftUI
 import ShikeCore
 
 struct SettingsView: View {
+    @Environment(\.notebookReduceMotion) private var reduceMotion
     @ObservedObject var environment: AppEnvironment
     @ObservedObject var countdownSync: CountdownSync
     @ObservedObject private var calendars: CalendarService
@@ -91,7 +92,11 @@ struct SettingsView: View {
                     }.foregroundStyle(Notebook.secondaryInk).frame(maxWidth: .infinity)
                 }.padding(22).frame(maxWidth: 680).frame(maxWidth: .infinity)
             }.scrollDismissesKeyboard(.interactively)
-        }.foregroundStyle(Notebook.ink).navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
+        }.animation(NotebookMotion.layout(reduceMotion), value: calendarExpanded)
+            .animation(NotebookMotion.layout(reduceMotion), value: apiExpanded)
+            .animation(NotebookMotion.layout(reduceMotion), value: promptsExpanded)
+            .animation(NotebookMotion.layout(reduceMotion), value: syncExpanded)
+            .foregroundStyle(Notebook.ink).navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
             .sheet(item: $editingPrompt) { purpose in
                 PromptEditorView(preferences: preferences, purpose: purpose)
             }
@@ -429,7 +434,7 @@ private struct PromptEditorView: View {
 }
 
 private struct ReadingCompanions: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.notebookReduceMotion) private var reduceMotion
     @GestureState private var isHolding = false
     @State private var accessibilityReaction = false
     private var chubby: Bool { isHolding || accessibilityReaction }

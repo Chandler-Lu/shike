@@ -148,7 +148,6 @@ struct PaperCard<Content: View>: View {
 }
 
 struct InkButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
     var prominent = true
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(.body, design: .rounded, weight: .semibold))
@@ -156,7 +155,7 @@ struct InkButtonStyle: ButtonStyle {
             .foregroundStyle(prominent ? .white : Notebook.ink)
             .background(prominent ? Notebook.blue : Notebook.paper, in: RoundedRectangle(cornerRadius: 13))
             .overlay(PencilBorder().stroke(prominent ? Notebook.blue : Notebook.ink.opacity(0.45), lineWidth: 1.3))
-            .opacity(!isEnabled ? 0.45 : (configuration.isPressed ? 0.78 : 1))
+            .modifier(PaperPressEffect(pressed: configuration.isPressed))
     }
 }
 
@@ -169,6 +168,7 @@ struct HoldActionButtonStyle: PrimitiveButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .modifier(PaperPressEffect(pressed: false, scale: 0.995))
             .accessibilityElement(children: .combine)
             .contentShape(Rectangle())
             .gesture(LongPressGesture(minimumDuration: 0.55, maximumDistance: 12)
@@ -198,16 +198,15 @@ struct ExpandTextEditorControl: View {
     @State private var showsEditor = false
 
     var body: some View {
-        Image(systemName: "arrow.up.left.and.arrow.down.right")
+        Button(action: expand) { Image(systemName: "arrow.up.left.and.arrow.down.right")
             .font(.system(size: 17, weight: .medium))
             .foregroundStyle(Notebook.accent)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
-            .opacity(isEnabled ? 1 : 0.4)
-            .onTapGesture(count: 2, perform: expand)
+        }.buttonStyle(PaperButtonStyle())
             .accessibilityElement()
             .accessibilityLabel("放大编辑\(title)")
-            .accessibilityHint("双击右下角可展开输入框")
+            .accessibilityHint("轻点可展开输入框")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { expand() }
             .accessibilityIdentifier("expand-\(editorID)")

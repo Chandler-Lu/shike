@@ -5,7 +5,7 @@ import SwiftUI
 struct ReviewPageContainer<Content: View>: View {
     let pageID: String
     @ViewBuilder var content: Content
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.notebookReduceMotion) private var reduceMotion
     @State private var turningPage: String?
 
     var body: some View {
@@ -17,12 +17,12 @@ struct ReviewPageContainer<Content: View>: View {
         }
         .clipped()
         .disabled(turningPage != nil)
-        .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.3), value: pageID)
+        .animation(NotebookMotion.page(reduceMotion), value: pageID)
         .onChange(of: pageID) { _, new in turningPage = new }
         .task(id: turningPage) {
             guard let turningPage else { return }
             do {
-                try await Task.sleep(for: .milliseconds(reduceMotion ? 150 : 300))
+                try await Task.sleep(for: .milliseconds(reduceMotion ? 120 : 280))
                 try Task.checkCancellation()
                 if self.turningPage == turningPage { self.turningPage = nil }
             } catch { }

@@ -51,6 +51,7 @@ struct WorkspaceCommands: Commands {
 }
 
 struct WorkspaceSidebar: View {
+    @Environment(\.notebookReduceMotion) private var reduceMotion
     @ObservedObject var workspace: Workspace
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -62,13 +63,14 @@ struct WorkspaceSidebar: View {
                         .font(.body.weight(workspace.selection == section.id ? .semibold : .regular))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(14)
                         .foregroundStyle(workspace.selection == section.id ? Notebook.accent : Notebook.ink)
-                        .background(workspace.selection == section.id ? Notebook.accent.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 12))
+                        .background(workspace.selection == section.id ? Notebook.ink.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 12))
                         .contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityIdentifier("section-\(section.id)")
+                }.buttonStyle(PaperButtonStyle()).accessibilityIdentifier("section-\(section.id)")
                     .accessibilityAddTraits(workspace.selection == section.id ? .isSelected : [])
             }
             Spacer()
             CalendarDoodle().scaleEffect(0.8).frame(maxWidth: .infinity).accessibilityHidden(true)
-        }.padding(18).background(Notebook.paper).overlay(alignment: .trailing) { Divider() }
+        }.animation(NotebookMotion.state(reduceMotion), value: workspace.selection)
+            .padding(18).background(Notebook.paper).overlay(alignment: .trailing) { Divider() }
     }
 }

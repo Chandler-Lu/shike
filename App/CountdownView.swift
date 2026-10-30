@@ -3,6 +3,9 @@ import UIKit
 import ShikeCore
 
 struct CountdownScreen: View {
+    @Environment(\.notebookReduceMotion) private var reduceMotion
+    @State private var firstVisibleID: UUID?
+    @State private var pullFeedbackSent = false
     @Environment(\.workspaceWidth) private var workspaceWidth
     @EnvironmentObject private var workspace: Workspace
     @State private var inlineSelection: Countdown?
@@ -58,7 +61,7 @@ struct CountdownScreen: View {
                             }.padding(14).background(Notebook.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 13))
                             Button("取消") { search = ""; searchFocused = false; searchExpanded = false }
                                 .frame(minHeight: 44).accessibilityIdentifier("closeCountdownSearch")
-                        }
+                        }.transition(NotebookMotion.reveal(reduceMotion))
                     }
                     categoryLayout {
                         Picker("分类", selection: $category) {
@@ -111,14 +114,14 @@ struct CountdownScreen: View {
                                     .accessibilityAddTraits(selectedIDs.contains(entry.id) ? .isSelected : [])
                                     .accessibilityHint(selecting ? "轻点切换选择" : "轻点查看，长按批量选择")
                             }
-                        }
+                        }.scrollTargetLayout()
                     }
                 }.padding(22).frame(maxWidth: 680).frame(maxWidth: .infinity)
                     .background(CountdownPullObserver(onPull: { distance in
                         guard !selecting, !adding, !managing, selected == nil else { return }
                         pullDistance = distance
                     }, onRelease: { distance in
-                        pullDistance = 0
+                        pullDistance = 0; pullFeedbackSent = false
                         guard distance >= addPullThreshold, !selecting, !adding, !managing, selected == nil else { return }
                         searchFocused = false
                         adding = true
@@ -129,7 +132,8 @@ struct CountdownScreen: View {
                         guard let restingScrollTop else { self.restingScrollTop = top; return }
                         if !searchExpanded && top > restingScrollTop + 55 { searchExpanded = true }
                     }
-            }.scrollBounceBehavior(.always)
+            }.scrollPosition(id: $firstVisibleID, anchor: .top)
+                .scrollBounceBehavior(.always)
                 .accessibilityAction(named: "展开搜索") { searchExpanded = true; searchFocused = true }
                 .accessibilityAction(named: "新增倒数日") { adding = true }
                 .overlay(alignment: .top) {
@@ -146,7 +150,7 @@ struct CountdownScreen: View {
                 ZStack {
                     if let inlineSelection {
                         CountdownDetail(store: store, reminders: coordinator.reminders, id: inlineSelection.id, onClose: { self.inlineSelection = nil })
-                            .id(inlineSelection.id)
+                            .id(inlineSelection.id).transition(.opacity)
                     } else {
                         VStack(spacing: 18) {
                             CalendarDoodle()
@@ -155,22 +159,29 @@ struct CountdownScreen: View {
                                 .font(.subheadline).foregroundStyle(Notebook.secondaryInk)
                         }.padding(24)
                     }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityIdentifier("countdownDetailPane")
+                }.animation(NotebookMotion.state(reduceMotion), value: inlineSelection?.id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityIdentifier("countdownDetailPane")
             }
             }
         }.coordinateSpace(name: "countdownViewport")
             .foregroundStyle(Notebook.ink).navigationTitle("倒数日").navigationBarTitleDisplayMode(.inline)
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if selecting { selectionBar }
+                if selecting { selectionBar.transition(NotebookMotion.reveal(reduceMotion)) }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if selecting { Button("完成") { endSelection() }.accessibilityIdentifier("finishCountdownSelection") }
-                    else { Button { managing = true } label: { Image(systemName: "folder") }.accessibilityLabel("管理倒数日分类") }
+                    else {
+                        Menu {
+                            Button("选择") { beginSelection(nil) }.disabled(entries.isEmpty).accessibilityIdentifier("beginCountdownSelection")
+                            Button("管理分组") { managing = true }
+                        } label: { Image(systemName: "ellipsis.circle") }
+                        .accessibilityLabel("倒数日操作").accessibilityIdentifier("countdownActions")
+                    }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    if PlatformSupport.isMac { Button { searchExpanded = true; searchFocused = true } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("搜索倒数日") }
+                    Button { searchExpanded = true; searchFocused = true } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("搜索倒数日").accessibilityIdentifier("showCountdownSearch")
                 }
                 ToolbarItem(placement: .primaryAction) { Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("新增倒数日").accessibilityIdentifier("addCountdown").disabled(selecting) }
             }
@@ -192,11 +203,16 @@ struct CountdownScreen: View {
             .onAppear { processWorkspaceAction() }
             .onAppear { consumeRoute() }
             .onChange(of: navigation.pending) { _, _ in consumeRoute() }
-            .onChange(of: pullArmed) { _, armed in if armed { PlatformSupport.lightFeedback() } }
+            .onChange(of: pullArmed) { _, armed in if armed && !pullFeedbackSent { pullFeedbackSent = true; PlatformSupport.lightFeedback() } }
+            .onChange(of: pullDistance) { _, distance in if distance == 0 { pullFeedbackSent = false } }
             .onChange(of: store.categories) { _, values in if category != "all" && category != "none" && !values.contains(where: { $0.id.uuidString == category }) { category = "none" } }
             .onChange(of: category) { _, _ in selectedIDs = [] }
             .onChange(of: search) { _, _ in selectedIDs.formIntersection(entries.map(\.id)) }
             .onChange(of: store.revision) { _, _ in selectedIDs.formIntersection(entries.map(\.id)) }
+            .animation(NotebookMotion.layout(reduceMotion), value: searchExpanded)
+            .animation(NotebookMotion.layout(reduceMotion), value: selecting)
+            .animation(NotebookMotion.state(reduceMotion), value: selectedIDs)
+            .animation(NotebookMotion.layout(reduceMotion), value: layout)
             .onDisappear { endSelection() }
     }
     private var selectionBar: some View {
@@ -223,9 +239,9 @@ struct CountdownScreen: View {
         }.padding(.horizontal, 22).padding(.vertical, 8).frame(maxWidth: 680)
             .frame(maxWidth: .infinity).background(.regularMaterial)
     }
-    private func beginSelection(_ id: UUID) {
+    private func beginSelection(_ id: UUID?) {
         selected = nil; inlineSelection = nil; searchFocused = false; batchError = nil
-        selecting = true; selectedIDs.insert(id); pullDistance = 0
+        selecting = true; if let id { selectedIDs.insert(id) }; pullDistance = 0
         PlatformSupport.lightFeedback()
     }
     private func toggleSelection(_ id: UUID) {
@@ -524,6 +540,7 @@ private struct CountdownCountColumns: View {
 }
 
 struct CountdownDetail: View {
+    @Environment(\.notebookReduceMotion) private var reduceMotion
     @ObservedObject var store: CountdownStore
     @ObservedObject var reminders: CountdownReminderService
     let id: UUID
@@ -545,7 +562,7 @@ struct CountdownDetail: View {
                         VStack(alignment: .leading, spacing: 22) {
                             TimelineView(.periodic(from: .now, by: entry.targetTime == nil ? 60 : 1)) { context in
                                 CountdownCard(entry: entry, category: store.categories.first { $0.id == entry.categoryID }?.name,
-                                              now: context.date, countUnit: countUnit, onCountTap: { countUnit = countUnit.next })
+                                              now: context.date, countUnit: countUnit, onCountTap: { withAnimation(NotebookMotion.state(reduceMotion)) { countUnit = countUnit.next } })
                             }
                             PaperCard {
                                 VStack(alignment: .leading, spacing: 12) {
@@ -582,7 +599,7 @@ struct CountdownDetail: View {
                             }
                             Button(entry.pinned ? "取消置顶" : "置顶这个日子") {
                                 var value = entry; value.pinned.toggle()
-                                do { try store.save(value) } catch { self.error = error.localizedDescription }
+                                do { try withAnimation(NotebookMotion.layout(reduceMotion)) { try store.save(value) } } catch { self.error = error.localizedDescription }
                             }.buttonStyle(InkButtonStyle(prominent: false)).accessibilityIdentifier("pinCountdown")
                             Button {
                                 do { imageExport = try CountdownImageExport.make(entry: entry, category: store.categories.first { $0.id == entry.categoryID }?.name, unit: countUnit) }
@@ -614,6 +631,13 @@ struct CountdownDetail: View {
 }
 
 struct CountdownEditor: View {
+    @Environment(\.notebookReduceMotion) private var reduceMotion
+    @State private var originalEntry: Countdown
+    @State private var discardRequested = false
+    private var hasUnsavedChanges: Bool {
+        entry != originalEntry || milestoneText != originalEntry.reminder.milestones.sorted().map(String.init).joined(separator: ", ") || intervalText != String(originalEntry.reminder.dayInterval ?? 100)
+    }
+    private func requestClose() { if hasUnsavedChanges { discardRequested = true } else { dismiss() } }
     @ObservedObject var store: CountdownStore
     @ObservedObject var reminders: CountdownReminderService
     @State private var entry: Countdown
@@ -634,7 +658,7 @@ struct CountdownEditor: View {
     @FocusState private var focused: Field?
     init(store: CountdownStore, reminders: CountdownReminderService, entry: Countdown, preferences: Preferences? = nil,
          requiresDate: Bool = false, onSave: ((Countdown) throws -> Void)? = nil) {
-        self.store = store; self.reminders = reminders; _entry = State(initialValue: entry)
+        self.store = store; self.reminders = reminders; _originalEntry = State(initialValue: entry); _entry = State(initialValue: entry)
         self.preferences = preferences; self.onSave = onSave; _dateConfirmed = State(initialValue: !requiresDate)
         _expectedRevision = State(initialValue: store.records.first { $0.id == entry.id }?.revision)
         _milestoneText = State(initialValue: entry.reminder.milestones.sorted().map(String.init).joined(separator: ", "))
@@ -759,14 +783,16 @@ struct CountdownEditor: View {
             }.scrollDismissesKeyboard(.interactively) }
                 .foregroundStyle(Notebook.ink).navigationTitle(onSave != nil ? "核对这个日子" : (expectedRevision == nil ? "记下一个日子" : "编辑倒数日")).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(saving).accessibilityIdentifier("cancelCountdownEditing") }
+                    ToolbarItem(placement: .cancellationAction) { Button("取消", action: requestClose).keyboardShortcut(.cancelAction).disabled(saving).accessibilityIdentifier("cancelCountdownEditing") }
                     ToolbarItem(placement: .confirmationAction) { Button("保存") { save() }.disabled(saving || !dateConfirmed || entry.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityIdentifier(onSave == nil ? "saveCountdown" : "reviewSaveCountdown") }
                     ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("收起键盘") { focused = nil } }
                 }
                 .sheet(isPresented: $recognizing, onDismiss: { if naturalSaved { dismiss() } }) {
                     if let preferences { CountdownNaturalLanguageView(store: store, reminders: reminders, preferences: preferences) { naturalSaved = true } }
                 }
-        }.tint(Notebook.accent).interactiveDismissDisabled(saving)
+        }.tint(Notebook.accent)
+            .protectUnsavedChanges(hasUnsavedChanges, confirmation: $discardRequested) { dismiss() }
+            .interactiveDismissDisabled(saving || hasUnsavedChanges)
     }
     private func timePicker(_ label: String, range: Range<Int>, keyPath: WritableKeyPath<CountdownTime, Int>) -> some View {
         Picker(label, selection: Binding(get: { entry.targetTime?[keyPath: keyPath] ?? 0 }, set: { value in
@@ -794,7 +820,7 @@ struct CountdownEditor: View {
                         let selected = (entry.cardColor ?? .paper) == color
                         Button {
                             focused = nil
-                            entry.cardColor = color == .paper ? nil : color
+                            withAnimation(NotebookMotion.state(reduceMotion)) { entry.cardColor = color == .paper ? nil : color }
                         } label: {
                             VStack(spacing: 7) {
                                 ZStack {
@@ -843,6 +869,7 @@ struct CountdownEditor: View {
         Task {
             if entry.reminder.isEnabled { await reminders.requestAccess() }
             await reminders.replan(store.entries)
+            PlatformSupport.successFeedback()
             dismiss()
         }
     }
@@ -1026,6 +1053,7 @@ private struct CountdownShareCard: View {
 }
 
 private struct CountdownImagePreview: View {
+    @Environment(\.notebookReduceMotion) private var reduceMotion
     @State private var export: CountdownImageExport
     @State private var choosingArt = false
     init(export: CountdownImageExport) { _export = State(initialValue: export) }
@@ -1042,7 +1070,8 @@ private struct CountdownImagePreview: View {
                             .foregroundStyle(Notebook.ink).environment(\.colorScheme, .light).environment(\.dynamicTypeSize, .large)
                             .fixedSize().scaleEffect(geometry.size.width / 560, anchor: .topLeading)
                             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
-                    }.aspectRatio(export.image.size.width / export.image.size.height, contentMode: .fit)
+                    }.id(export.art.id).transition(.opacity)
+                        .aspectRatio(export.image.size.width / export.image.size.height, contentMode: .fit)
                     ShareLink(item: export.url, preview: SharePreview(export.title, image: Image(uiImage: export.image))) {
                         Label("分享图片", systemImage: "square.and.arrow.up")
                     }.buttonStyle(InkButtonStyle()).accessibilityIdentifier("shareCountdownPNG")
@@ -1054,7 +1083,7 @@ private struct CountdownImagePreview: View {
                     CountdownArtworkPicker(selected: export.art) { art in
                         do {
                             let next = try CountdownImageExport.make(entry: export.entry, category: export.category, now: export.now, art: art, unit: export.value.unit)
-                            export = next; art.remember(); message = nil
+                            withAnimation(NotebookMotion.state(reduceMotion)) { export = next }; art.remember(); message = nil
                         } catch { message = error.localizedDescription; failed = true }
                     }.workspaceSheet()
                 }

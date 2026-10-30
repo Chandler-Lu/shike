@@ -108,9 +108,10 @@ private struct ImportSuccessFeedback: ViewModifier {
             .onChange(of: scenePhase) { _, phase in if phase != .active { highlight.clear() } }
             .task(id: highlight.playing?.id) {
                 guard let playback = highlight.playing else { return }
+                PlatformSupport.successFeedback()
                 if voiceOver { UIAccessibility.post(notification: .announcement, argument: playback.title) }
                 do {
-                    try await Task.sleep(for: .milliseconds(850))
+                    try await Task.sleep(for: .milliseconds(650))
                     try Task.checkCancellation()
                     if highlight.playing?.id == playback.id { highlight.stop() }
                 } catch { }
@@ -144,7 +145,7 @@ private struct ImportSuccessHighlight: ViewModifier {
 }
 
 private struct ImportSuccessSweep: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.notebookReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @State private var progress: CGFloat = 0
 
@@ -165,10 +166,10 @@ private struct ImportSuccessSweep: View {
             do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
             if reduceMotion {
                 withAnimation(.easeIn(duration: 0.2)) { progress = 1 }
-                do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+                do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
                 withAnimation(.easeOut(duration: 0.2)) { progress = 0 }
             } else {
-                withAnimation(.easeInOut(duration: 0.8)) { progress = 1 }
+                withAnimation(.easeInOut(duration: NotebookMotion.feedbackDuration)) { progress = 1 }
             }
         }
     }

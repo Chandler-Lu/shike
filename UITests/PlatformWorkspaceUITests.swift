@@ -1,6 +1,161 @@
 import XCTest
 
 final class PlatformWorkspaceUITests: XCTestCase {
+    func testImportActionsSitBelowSourceEditor() {
+        continueAfterFailure = false
+        let app = launch()
+        let source = app.textViews["sourceText"]
+        let menu = app.buttons["sourceImportMenu"]
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        reveal(menu, app: app)
+        XCTAssertGreaterThanOrEqual(menu.frame.minY, source.frame.maxY)
+        XCTAssertGreaterThanOrEqual(menu.frame.height + 0.5, 44, "Allow subpixel rounding of the 44-point target")
+        XCTAssertEqual(menu.frame.midY, app.buttons["voiceInput"].frame.midY, accuracy: 2)
+        XCTAssertEqual(menu.frame.midY, app.buttons["expand-sourceText"].frame.midY, accuracy: 2)
+        #if targetEnvironment(macCatalyst)
+        let paste = app.buttons["pasteImport"]
+        #else
+        let paste = app.buttons["nativePasteControl"]
+        #endif
+        XCTAssertTrue(paste.exists)
+        XCTAssertEqual(paste.frame.midY, app.buttons["voiceInput"].frame.midY, accuracy: 2)
+        XCTAssertLessThanOrEqual(paste.frame.maxX, app.buttons["voiceInput"].frame.minX)
+        XCTAssertGreaterThanOrEqual(paste.frame.width + 0.5, 44)
+        XCTAssertLessThanOrEqual(menu.frame.maxX, paste.frame.minX)
+        XCTAssertFalse(app.buttons["choosePhotos"].exists)
+        capture("motion-input-actions", app)
+        menu.activateControl()
+        let photos = app.buttons["choosePhotos"]
+        XCTAssertTrue(photos.waitForExistence(timeout: 5))
+        XCTAssertTrue(photos.isHittable)
+        XCTAssertGreaterThanOrEqual(photos.frame.height + 0.5, 44)
+        #if targetEnvironment(macCatalyst)
+        XCTAssertGreaterThanOrEqual(app.buttons["chooseFiles"].frame.minY, photos.frame.maxY)
+        #else
+        XCTAssertGreaterThanOrEqual(app.buttons["takePhoto"].frame.minY, photos.frame.maxY)
+        #endif
+        capture("motion-input-menu", app)
+        #if !targetEnvironment(macCatalyst)
+        photos.tap()
+        let cancel = app.buttons["取消"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        #endif
+    }
+
+    func testVisibleSearchAndSelectionControls() { exerciseVisibleControls(reducedMotion: false) }
+    func testVisibleControlsWithReducedMotion() { exerciseVisibleControls(reducedMotion: true) }
+
+    func testCardTapAndHoldStayIndependent() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-countdown-fixture", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch(); section(4, "倒数日", app: app)
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "countdown-")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        #if !targetEnvironment(macCatalyst)
+        card.press(forDuration: 0.7)
+        XCTAssertTrue(app.buttons["finishCountdownSelection"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["editCountdown"].exists)
+        XCTAssertEqual(app.staticTexts["countdownSelectionCount"].label, "已选择 1 个日子")
+        card.tap()
+        XCTAssertEqual(app.staticTexts["countdownSelectionCount"].label, "已选择 0 个日子")
+        app.buttons["finishCountdownSelection"].tap()
+        #endif
+        card.activateControl()
+        XCTAssertTrue(app.buttons["editCountdown"].waitForExistence(timeout: 5))
+    }
+
+    private func exerciseVisibleControls(reducedMotion: Bool) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-countdown-fixture", "-history-fixture", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        if reducedMotion { app.launchArguments.append("-reduce-motion") }
+        app.launch()
+        section(4, "倒数日", app: app)
+        app.buttons["showCountdownSearch"].activateControl()
+        let search = app.textFields["searchCountdowns"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.activateControl(); search.typeText("看海")
+        XCTAssertTrue(app.staticTexts["1 个日子"].waitForExistence(timeout: 5))
+        capture(reducedMotion ? "motion-reduced-search" : "motion-search", app)
+        app.buttons["closeCountdownSearch"].activateControl()
+        app.buttons["countdownActions"].activateControl()
+        app.buttons["beginCountdownSelection"].activateControl()
+        XCTAssertTrue(app.buttons["finishCountdownSelection"].waitForExistence(timeout: 5))
+        app.buttons["selectAllCountdowns"].activateControl()
+        XCTAssertEqual(app.staticTexts["countdownSelectionCount"].label, "已选择 3 个日子")
+        capture("motion-countdown-selection", app)
+        app.buttons["finishCountdownSelection"].activateControl()
+        section(1, "记录", app: app)
+        app.buttons["showHistorySearch"].activateControl()
+        let historySearch = app.textFields["historySearch"]
+        XCTAssertTrue(historySearch.waitForExistence(timeout: 5))
+        historySearch.activateControl(); historySearch.typeText("阅读")
+        app.buttons["historyActions"].activateControl()
+        app.buttons["beginHistorySelection"].activateControl()
+        app.buttons["selectAllHistory"].activateControl()
+        XCTAssertEqual(app.staticTexts["historySelectionCount"].label, "已选择 1 条记录")
+        capture("motion-history-selection", app)
+    }
+
+    func testUnsavedCountdownCancelKeepsOrDiscardsEdits() {
+        continueAfterFailure = false
+        let app = launch()
+        section(4, "倒数日", app: app)
+        app.buttons["addCountdown"].activateControl()
+        let title = app.textFields["countdownTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.activateControl(); title.typeText("UnsavedMarker")
+        app.buttons["cancelCountdownEditing"].activateControl()
+        XCTAssertTrue(app.buttons["继续编辑"].firstMatch.waitForExistence(timeout: 5))
+        capture("motion-unsaved-confirmation", app)
+        app.buttons["继续编辑"].firstMatch.activateControl()
+        XCTAssertEqual(title.value as? String, "UnsavedMarker")
+        #if !targetEnvironment(macCatalyst)
+        if app.frame.width < 600 {
+            if app.buttons["收起键盘"].exists { app.buttons["收起键盘"].tap() }
+            let bar = app.navigationBars["记下一个日子"]
+            bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
+            XCTAssertTrue(app.buttons["继续编辑"].firstMatch.waitForExistence(timeout: 5))
+            app.buttons["继续编辑"].firstMatch.tap()
+            XCTAssertEqual(title.value as? String, "UnsavedMarker")
+        }
+        #endif
+        app.buttons["cancelCountdownEditing"].activateControl()
+        app.buttons["放弃修改"].firstMatch.activateControl()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+        app.buttons["addCountdown"].activateControl()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(title.value as? String, "UnsavedMarker")
+        app.buttons["cancelCountdownEditing"].activateControl()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5), "Unchanged forms close immediately")
+    }
+
+    func testUnsavedDraftCancelPreservesSavedDraft() {
+        continueAfterFailure = false
+        let app = launch()
+        let parse = app.buttons["parseEvents"]; reveal(parse, app: app); parse.activateControl()
+        let edit = app.buttons["editEvent-产品设计评审"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 8)); reveal(edit, app: app); edit.activateControl()
+        let title = app.textFields["eventTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        let original = title.value as? String
+        title.activateControl(); title.typeText("Changed")
+        app.buttons["cancelEditing"].activateControl()
+        XCTAssertTrue(app.buttons["继续编辑"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["继续编辑"].firstMatch.activateControl()
+        XCTAssertTrue((title.value as? String)?.contains("Changed") == true)
+        app.buttons["cancelEditing"].activateControl()
+        app.buttons["放弃修改"].firstMatch.activateControl()
+        XCTAssertTrue(edit.waitForExistence(timeout: 5)); edit.activateControl()
+        XCTAssertEqual(title.value as? String, original)
+        app.buttons["cancelEditing"].activateControl()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+    }
+
     func testExtractionAndReextractionScrollToResultsHeading() {
         let app = launch()
         let parse = app.buttons["parseEvents"]
@@ -451,6 +606,7 @@ final class PlatformWorkspaceUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue((title.value as? String ?? "").contains("unsaved-marker"))
         app.buttons["cancelCountdownEditing"].activateControl()
+        if app.buttons["放弃修改"].firstMatch.waitForExistence(timeout: 1) { app.buttons["放弃修改"].firstMatch.activateControl() }
     }
 
     func testRotationPreservesUnsentPlanningReplyAndCountdownEdit() {
@@ -492,6 +648,7 @@ final class PlatformWorkspaceUITests: XCTestCase {
             capture("adaptive-countdown-editor-\(orientation.rawValue)", app)
         }
         app.buttons["cancelCountdownEditing"].tap()
+        if app.buttons["放弃修改"].firstMatch.waitForExistence(timeout: 1) { app.buttons["放弃修改"].firstMatch.tap() }
     }
 
     func testPlanningReplyFitsCurrentViewportWithKeyboard() {
@@ -522,8 +679,10 @@ final class PlatformWorkspaceUITests: XCTestCase {
     #else
     func testMacKeyboardNavigationAndFilePicker() throws {
         let app = launch()
+        app.buttons["sourceImportMenu"].activateControl()
         XCTAssertTrue(app.buttons["chooseFiles"].exists)
         XCTAssertFalse(app.buttons["takePhoto"].exists)
+        app.typeKey(.escape, modifierFlags: [])
         app.typeKey("3", modifierFlags: .command)
         XCTAssertTrue(app.buttons["addCountdown"].waitForExistence(timeout: 5))
         app.typeKey("f", modifierFlags: .command)
@@ -532,6 +691,7 @@ final class PlatformWorkspaceUITests: XCTestCase {
         capture("mac-countdown-editor", app)
         XCTAssertTrue(app.descendants(matching: .any)["countdownTitle"].waitForExistence(timeout: 5))
         app.buttons["cancelCountdownEditing"].activateControl()
+        if app.buttons["放弃修改"].firstMatch.waitForExistence(timeout: 1) { app.buttons["放弃修改"].firstMatch.activateControl() }
         app.typeKey(",", modifierFlags: .command)
         capture("mac-settings", app)
         app.typeKey("o", modifierFlags: .command)

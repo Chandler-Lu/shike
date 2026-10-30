@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 import ShikeCore
 
 struct RootView: View {
+    @Environment(\.notebookReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var environment: AppEnvironment
     @StateObject private var controller: ImportController
@@ -30,7 +31,7 @@ struct RootView: View {
         GeometryReader { geometry in
             let showsSidebar = !PlatformSupport.usesSystemWorkspaceNavigation && geometry.size.width >= 820 && workspace.sidebarOverride != false
             VStack(spacing: 0) {
-                modelJobBanner
+                modelJobBanner.transition(NotebookMotion.reveal(reduceMotion))
                 HStack(spacing: 0) {
                     if showsSidebar {
                         WorkspaceSidebar(workspace: workspace).frame(width: 220)
@@ -56,6 +57,7 @@ struct RootView: View {
                 }
             }
         }.tint(Notebook.accent)
+            .animation(NotebookMotion.layout(reduceMotion), value: !bannerRecords.isEmpty && hiddenModelBanner != bannerSignature)
             .sheet(item: $modelJobPresentation, onDismiss: refreshCurrentSession) { presentation in
                 switch presentation {
                 case .list:
@@ -164,7 +166,7 @@ struct HomeView: View {
     @StateObject private var shortcutInbox = ShortcutInbox.shared
     @State private var quickImportError: String?
     @State private var quickImportFailed = false
-    @ScaledMetric(relativeTo: .body) private var importHeight: CGFloat = 50
+    @State private var showsSourceActions = false
     @ObservedObject var controller: ImportController
     @State private var photos: [PhotosPickerItem] = []
     @State private var showCamera = false
@@ -191,36 +193,6 @@ struct HomeView: View {
                         if !dynamicTypeSize.isAccessibilitySize && workspaceWidth >= 360 && verticalSizeClass != .compact { CalendarDoodle().padding(.top, 13) }
                     }.padding(.top, 5)
 
-                    importLayout {
-                        importTile {
-                            if PlatformSupport.isMac {
-                                Button { loadProviders(UIPasteboard.general.itemProviders) } label: {
-                                    Label("粘贴", systemImage: "doc.on.clipboard").frame(maxWidth: .infinity, minHeight: importHeight)
-                                }.accessibilityIdentifier("pasteImport")
-                            } else {
-                                PasteImportButton { providers in
-                                    loadProviders(providers)
-                                }.frame(height: importHeight)
-                            }
-                        }
-                        importTile {
-                            PhotosPicker(selection: $photos, maxSelectionCount: 5, matching: .images) {
-                                Label("相册", systemImage: "photo.on.rectangle.angled").frame(maxWidth: .infinity, minHeight: importHeight)
-                            }.accessibilityIdentifier("choosePhotos")
-                        }
-                        importTile {
-                            if PlatformSupport.isMac {
-                                Button { showFiles = true } label: {
-                                    Label("文件", systemImage: "folder").frame(maxWidth: .infinity, minHeight: importHeight)
-                                }.accessibilityIdentifier("chooseFiles")
-                            } else {
-                                Button { Task { await openCamera() } } label: {
-                                    Label("拍照", systemImage: "camera").frame(maxWidth: .infinity, minHeight: importHeight)
-                                }.accessibilityIdentifier("takePhoto")
-                            }
-                        }
-                    }.font(.subheadline.weight(.medium)).disabled(controller.isBusy || inputBusy)
-
                     if isLoadingInput {
                         HStack { ProgressView("正在读取素材…"); Spacer(); Button("取消") { importTask?.cancel() } }
                     }
@@ -232,7 +204,8 @@ struct HomeView: View {
                                    showsAPIProfilePicker: true, isLoadingInput: inputBusy,
                                    onVoiceInput: toggleVoiceInput, voiceRecording: voice.recording,
                                    voicePreparing: voice.preparing, voiceFinishing: voice.finishing,
-                                   voiceInputEnabled: !controller.isBusy && !isLoadingInput && controller.session.savedCount == 0)
+                                   voiceInputEnabled: !controller.isBusy && !isLoadingInput && controller.session.savedCount == 0,
+                                   sourceActions: AnyView(sourceImportActions), pasteAction: AnyView(sourcePasteAction))
                 }.padding(.horizontal, 22)
                     // Let the results settle below the opaque header in portrait captures.
                     .padding(.bottom, StoreCaptureStyle.isEnabled && workspaceWidth < 760 && !controller.session.drafts.isEmpty ? 64 : 32)
@@ -317,6 +290,7 @@ struct HomeView: View {
             }
             .onChange(of: photos) { _, items in
                 guard !items.isEmpty else { return }
+                showsSourceActions = false
                 isLoadingInput = true
                 importTask = Task {
                     defer { isLoadingInput = false; photos = [] }
@@ -351,8 +325,48 @@ struct HomeView: View {
             }
     }
 
-    private var importLayout: AnyLayout {
-        dynamicTypeSize.isAccessibilitySize || workspaceWidth < 340 ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+    private var sourcePasteAction: some View {
+        Group {
+            if PlatformSupport.isMac {
+                Button { loadProviders(UIPasteboard.general.itemProviders) } label: {
+                    Image(systemName: "doc.on.clipboard")
+                        .font(.system(size: 18, weight: .medium)).frame(width: 44, height: 44)
+                }.buttonStyle(PaperButtonStyle()).foregroundStyle(Notebook.accent)
+                    .accessibilityLabel("粘贴").accessibilityIdentifier("pasteImport")
+            } else {
+                PasteImportButton(compact: true) { providers in loadProviders(providers) }
+                    .frame(width: 44, height: 44)
+            }
+        }.disabled(controller.isBusy || inputBusy)
+    }
+
+    private var sourceImportActions: some View {
+        Button { showsSourceActions.toggle() } label: {
+            Label("添加素材", systemImage: "plus.circle")
+                .font(.subheadline).padding(.trailing, 8)
+        }.buttonStyle(PaperButtonStyle()).foregroundStyle(Notebook.accent)
+            .accessibilityIdentifier("sourceImportMenu")
+            .disabled(controller.isBusy || inputBusy)
+            .popover(isPresented: $showsSourceActions, arrowEdge: .bottom) {
+            VStack(spacing: 0) {
+                PhotosPicker(selection: $photos, maxSelectionCount: 5, matching: .images) {
+                    Label("相册", systemImage: "photo.on.rectangle.angled").frame(maxWidth: .infinity, minHeight: 44)
+                }.accessibilityIdentifier("choosePhotos")
+                Divider()
+                if PlatformSupport.isMac {
+                    Button { showsSourceActions = false; showFiles = true } label: {
+                        Label("文件", systemImage: "folder").frame(maxWidth: .infinity, minHeight: 44)
+                    }.accessibilityIdentifier("chooseFiles")
+                } else {
+                    Button { showsSourceActions = false; Task { await openCamera() } } label: {
+                        Label("拍照", systemImage: "camera").frame(maxWidth: .infinity, minHeight: 44)
+                    }.accessibilityIdentifier("takePhoto")
+                }
+            }.font(.body).buttonStyle(PaperButtonStyle()).foregroundStyle(Notebook.ink)
+                .padding(8).frame(width: 200)
+                .presentationCompactAdaptation(.popover)
+                .presentationBackground(Notebook.paper)
+        }
     }
 
     private func toggleVoiceInput() {
@@ -367,11 +381,6 @@ struct HomeView: View {
         guard voiceSessionID == controller.session.id, !voice.text.isEmpty else { return }
         controller.session.text = voiceOriginalText + (voiceOriginalText.isEmpty ? "" : "\n\n") + voice.text
         controller.session.source = "语音录入"
-    }
-
-    private func importTile<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        content().frame(maxWidth: .infinity).background(Notebook.paper)
-            .overlay(PencilBorder().stroke(Notebook.ink.opacity(0.30), lineWidth: 1.1))
     }
 
     private func processQuickImport() {

@@ -2,6 +2,7 @@ import SwiftUI
 import ShikeCore
 
 struct PlanningView: View {
+    @Environment(\.notebookReduceMotion) private var reduceMotion
     @ObservedObject var controller: ImportController
     @ObservedObject var calendars: CalendarService
     @ObservedObject var preferences: Preferences
@@ -153,10 +154,10 @@ struct PlanningView: View {
                             if answerFocused { scroll.scrollTo("answer", anchor: .bottom) }
                         }
                         .onChange(of: answerFocused) { _, focused in
-                            if focused { withAnimation { scroll.scrollTo("answer", anchor: .bottom) } }
+                            if focused { withAnimation(reduceMotion ? nil : NotebookMotion.page(false)) { scroll.scrollTo("answer", anchor: .bottom) } }
                         }
                         .onChange(of: controller.session.planning?.turns.count) { _, _ in
-                            if controller.session.planning?.hasProposal != true { withAnimation { scroll.scrollTo("answer", anchor: .bottom) } }
+                            if controller.session.planning?.hasProposal != true { withAnimation(reduceMotion ? nil : NotebookMotion.page(false)) { scroll.scrollTo("answer", anchor: .bottom) } }
                         }
                 }
             }.foregroundStyle(Notebook.ink)

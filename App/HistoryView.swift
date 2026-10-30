@@ -2,6 +2,7 @@ import SwiftUI
 import ShikeCore
 
 struct HistoryView: View {
+    @Environment(\.notebookReduceMotion) private var reduceMotion
     @Environment(\.workspaceWidth) private var workspaceWidth
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var workspace: Workspace
@@ -32,7 +33,7 @@ struct HistoryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     MarginTitle(title: "翻翻记录", subtitle: "保存的安排和没写完的草稿，都在这里。")
-                    if searchExpanded { searchBar }
+                    if searchExpanded { searchBar.transition(NotebookMotion.reveal(reduceMotion)) }
                     if let errorMessage { NoteMessage(text: errorMessage, isError: true) }
                     if sessions.isEmpty {
                         VStack(spacing: 18) {
@@ -95,27 +96,31 @@ struct HistoryView: View {
                             SessionDetailView(environment: environment, session: inlineSession)
                                 .environment(\.workspaceWidth, 0)
                                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("返回记录") { self.inlineSession = nil; refresh() } } }
-                        }.id(inlineSession.id)
+                        }.id(inlineSession.id).transition(.opacity)
                     } else {
                         VStack(spacing: 18) {
                             Image(systemName: "book.closed").font(.system(size: 48, weight: .ultraLight)).foregroundStyle(Notebook.accent)
                             Text("选一页，接着写。 ").font(Notebook.handwriting(26))
                         }
                     }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityIdentifier("historyDetailPane")
+                }.animation(NotebookMotion.state(reduceMotion), value: inlineSession?.id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityIdentifier("historyDetailPane")
             }
             }
         }.coordinateSpace(name: "historyViewport").foregroundStyle(Notebook.ink)
             .navigationTitle("记录").navigationBarTitleDisplayMode(.inline)
-            .safeAreaInset(edge: .bottom, spacing: 0) { if selecting { selectionBar } }
+            .safeAreaInset(edge: .bottom, spacing: 0) { if selecting { selectionBar.transition(NotebookMotion.reveal(reduceMotion)) } }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if selecting { Button("完成") { endSelection() }.accessibilityIdentifier("finishHistorySelection") }
+                    else {
+                        Menu { Button("选择") { beginSelection(nil) }.disabled(filtered.isEmpty).accessibilityIdentifier("beginHistorySelection") }
+                            label: { Image(systemName: "ellipsis.circle") }
+                            .accessibilityLabel("记录操作").accessibilityIdentifier("historyActions")
+                    }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    if PlatformSupport.isMac {
-                        Button { searchExpanded = true; searchFocused = true } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("搜索记录")
-                    }
+                    Button { searchExpanded = true; searchFocused = true } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("搜索记录").accessibilityIdentifier("showHistorySearch")
                 }
             }
             .navigationDestination(isPresented: $showingSession) {
@@ -126,6 +131,9 @@ struct HistoryView: View {
             .onAppear(perform: refresh)
             .onReceive(NotificationCenter.default.publisher(for: .shikeSessionChanged)) { _ in refresh() }
             .onChange(of: query) { _, _ in selectedIDs.formIntersection(filtered.map(\.id)) }
+            .animation(NotebookMotion.layout(reduceMotion), value: searchExpanded)
+            .animation(NotebookMotion.layout(reduceMotion), value: selecting)
+            .animation(NotebookMotion.state(reduceMotion), value: selectedIDs)
             .onDisappear { endSelection() }
             .onChange(of: scenePhase) { _, phase in if phase == .active { refresh() } }
             .alert("删除这 \(pendingDeletion.count) 条记录？", isPresented: $deleteRequested) {
@@ -159,9 +167,9 @@ struct HistoryView: View {
         }.padding(.horizontal, 22).padding(.vertical, 8).frame(maxWidth: 680)
             .frame(maxWidth: .infinity).background(.regularMaterial)
     }
-    private func beginSelection(_ id: UUID) {
+    private func beginSelection(_ id: UUID?) {
         inlineSession = nil; searchFocused = false; errorMessage = nil
-        selecting = true; selectedIDs.insert(id)
+        selecting = true; if let id { selectedIDs.insert(id) }
         PlatformSupport.lightFeedback()
     }
     private func toggleSelection(_ id: UUID) {
