@@ -331,7 +331,7 @@ struct HomeView: View {
                 Button { loadProviders(UIPasteboard.general.itemProviders) } label: {
                     Image(systemName: "doc.on.clipboard")
                         .font(.system(size: 18, weight: .medium)).frame(width: 44, height: 44)
-                }.buttonStyle(PaperButtonStyle()).foregroundStyle(Notebook.accent)
+                }.buttonStyle(PaperButtonStyle()).foregroundStyle(Notebook.controlInk)
                     .accessibilityLabel("粘贴").accessibilityIdentifier("pasteImport")
             } else {
                 PasteImportButton(compact: true) { providers in loadProviders(providers) }
@@ -344,7 +344,7 @@ struct HomeView: View {
         Button { showsSourceActions.toggle() } label: {
             Label("添加素材", systemImage: "plus.circle")
                 .font(.subheadline).padding(.trailing, 8)
-        }.buttonStyle(PaperButtonStyle()).foregroundStyle(Notebook.accent)
+        }.buttonStyle(PaperButtonStyle()).foregroundStyle(Notebook.controlInk)
             .accessibilityIdentifier("sourceImportMenu")
             .disabled(controller.isBusy || inputBusy)
             .popover(isPresented: $showsSourceActions, arrowEdge: .bottom) {

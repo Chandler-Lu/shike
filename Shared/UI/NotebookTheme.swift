@@ -55,12 +55,34 @@ enum Notebook {
     static let yellow = Color(red: 246/255, green: 221/255, blue: 117/255)
     static let green = Color(red: 189/255, green: 209/255, blue: 190/255)
     static let red = Color(red: 184/255, green: 68/255, blue: 62/255)
-    static var secondaryInk: Color { Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.71, green: 0.76, blue: 0.78, alpha: 1) : UIColor(red: 0.36, green: 0.40, blue: 0.44, alpha: 1) }) }
-    static var paper: Color { StoreCaptureStyle.isEnabled ? .white : Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.11, green: 0.14, blue: 0.17, alpha: 1) : UIColor(red: 248/255, green: 249/255, blue: 243/255, alpha: 1) }) }
-    static var ink: Color { Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.91, green: 0.94, blue: 0.89, alpha: 1) : UIColor(red: 40/255, green: 53/255, blue: 66/255, alpha: 1) }) }
+    private static var darkPaper: UIColor { UIColor(red: 0.11, green: 0.14, blue: 0.17, alpha: 1) }
+    private static var darkInk: UIColor { UIColor(red: 0.91, green: 0.94, blue: 0.89, alpha: 1) }
+    static var canvas: Color { StoreCaptureStyle.isEnabled ? .white : adaptive(0xF8F7F4, dark: darkPaper) }
+    static var surface: Color { StoreCaptureStyle.isEnabled ? .white : adaptive(0xFFFFFF, dark: darkPaper) }
+    /// Existing paper-backed controls use the card surface, not the page canvas.
+    static var paper: Color { surface }
+    static var ink: Color { adaptive(0x2D3035, dark: darkInk) }
+    static var secondaryInk: Color { adaptive(0x666C74, dark: UIColor(red: 0.71, green: 0.76, blue: 0.78, alpha: 1)) }
+    static var controlInk: Color { adaptive(0x59616D, dark: UIColor(red: 0.57, green: 0.70, blue: 1, alpha: 1)) }
+    static var cardOutline: Color {
+        StoreCaptureStyle.isEnabled ? ink.opacity(0.38) : adaptive(0xE0E2DF, dark: darkInk.withAlphaComponent(0.30))
+    }
+    static var controlOutline: Color { adaptive(0x828A94, dark: darkInk.withAlphaComponent(0.45)) }
+    static var paperTexture: Color {
+        Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark ? darkInk.withAlphaComponent(0.10) : UIColor(red: 45/255, green: 48/255, blue: 53/255, alpha: 0.03)
+        })
+    }
     static var accent: Color { Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.57, green: 0.70, blue: 1, alpha: 1) : UIColor(red: 49/255, green: 89/255, blue: 199/255, alpha: 1) }) }
     static func handwriting(_ size: CGFloat, relativeTo style: Font.TextStyle = .title2) -> Font {
         .custom("LXGWWenKai-Regular", size: size, relativeTo: style)
+    }
+    private static func adaptive(_ light: UInt32, dark: UIColor) -> Color {
+        Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark ? dark : UIColor(red: CGFloat((light >> 16) & 255) / 255,
+                                                               green: CGFloat((light >> 8) & 255) / 255,
+                                                               blue: CGFloat(light & 255) / 255, alpha: 1)
+        })
     }
 }
 
@@ -83,7 +105,7 @@ extension CountdownCardColor {
     var countInk: Color {
         let light: UInt32, dark: UInt32
         switch self {
-        case .paper: (light, dark) = (0x4B5D73, 0xC5CED7)
+        case .paper: (light, dark) = (0x59616D, 0xC5CED7)
         case .cream: (light, dark) = (0x6B604A, 0xD5C8AE)
         case .peach: (light, dark) = (0x765D60, 0xD9BEC1)
         case .sage: (light, dark) = (0x536B59, 0xBBD0BE)
@@ -124,11 +146,11 @@ struct PencilBorder: Shape {
 
 struct PaperBackground: View {
     var body: some View {
-        Notebook.paper.overlay {
+        Notebook.canvas.overlay {
             if !StoreCaptureStyle.isEnabled { Canvas { context, size in
                 for y in stride(from: 10.0, to: size.height, by: 24) {
                     for x in stride(from: 14.0, to: size.width, by: 24) {
-                        context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.1, height: 1.1)), with: .color(Notebook.ink.opacity(0.10)))
+                        context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.1, height: 1.1)), with: .color(Notebook.paperTexture))
                     }
                 }
             }.accessibilityHidden(true) }
@@ -138,12 +160,13 @@ struct PaperBackground: View {
 
 struct PaperCard<Content: View>: View {
     var tint: Color = Notebook.paper
+    var outline: Color = Notebook.cardOutline
     var contentPadding: CGFloat = 18
     @ViewBuilder var content: Content
     var body: some View {
         content.padding(contentPadding).frame(maxWidth: .infinity, alignment: .leading)
             .background(tint, in: RoundedRectangle(cornerRadius: 13))
-            .overlay(PencilBorder().stroke(Notebook.ink.opacity(StoreCaptureStyle.isEnabled ? 0.38 : 0.30), style: StrokeStyle(lineWidth: 1.2, lineCap: .round)))
+            .overlay(PencilBorder().stroke(outline, style: StrokeStyle(lineWidth: 1.2, lineCap: .round)))
     }
 }
 
@@ -154,7 +177,7 @@ struct InkButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity).frame(minHeight: 48)
             .foregroundStyle(prominent ? .white : Notebook.ink)
             .background(prominent ? Notebook.blue : Notebook.paper, in: RoundedRectangle(cornerRadius: 13))
-            .overlay(PencilBorder().stroke(prominent ? Notebook.blue : Notebook.ink.opacity(0.45), lineWidth: 1.3))
+            .overlay(PencilBorder().stroke(prominent ? Notebook.blue : Notebook.controlOutline, lineWidth: 1.3))
             .modifier(PaperPressEffect(pressed: configuration.isPressed))
     }
 }
@@ -200,7 +223,7 @@ struct ExpandTextEditorControl: View {
     var body: some View {
         Button(action: expand) { Image(systemName: "arrow.up.left.and.arrow.down.right")
             .font(.system(size: 17, weight: .medium))
-            .foregroundStyle(Notebook.accent)
+            .foregroundStyle(Notebook.controlInk)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }.buttonStyle(PaperButtonStyle())

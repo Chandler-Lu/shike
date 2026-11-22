@@ -58,7 +58,7 @@ struct ImportFlowView: View {
         columns {
             if !isPlanningContent {
             VStack(alignment: .leading, spacing: 20) {
-            PaperCard {
+            PaperCard(outline: textFocused && colorScheme != .dark ? Notebook.accent : Notebook.cardOutline) {
                 VStack(alignment: .leading, spacing: 10) {
                     SourceTextHeader(preferences: controller.environment.preferences,
                                      characterCount: controller.session.text.count,
@@ -66,7 +66,7 @@ struct ImportFlowView: View {
                                      isBusy: controller.isBusy || isLoadingInput)
                     ZStack(alignment: .topLeading) {
                         Text(sourcePlaceholder)
-                            .foregroundStyle(Notebook.secondaryInk.opacity(0.85)).padding(.top, 9).padding(.leading, 4)
+                            .foregroundStyle(Notebook.secondaryInk.opacity(colorScheme == .dark ? 0.85 : 1)).padding(.top, 9).padding(.leading, 4)
                             .opacity(controller.session.text.isEmpty ? 1 : 0).allowsHitTesting(false)
                             .accessibilityHidden(!controller.session.text.isEmpty)
                         TextEditor(text: $controller.session.text)
@@ -96,7 +96,7 @@ struct ImportFlowView: View {
                                     if voicePreparing || voiceFinishing { ProgressView() }
                                     else { Image(systemName: voiceRecording ? "stop.circle.fill" : "mic") }
                                 }.font(.system(size: 18, weight: .medium)).frame(width: 44, height: 44)
-                            }.buttonStyle(PaperButtonStyle()).foregroundStyle(voiceRecording ? Notebook.red : Notebook.accent)
+                            }.buttonStyle(PaperButtonStyle()).foregroundStyle(voiceRecording ? Notebook.red : Notebook.controlInk)
                                 .disabled(!voiceInputEnabled || voicePreparing || voiceFinishing)
                                 .accessibilityLabel(voiceRecording ? "停止语音输入" : "语音输入").accessibilityIdentifier("voiceInput")
                         }
@@ -147,7 +147,7 @@ struct ImportFlowView: View {
                     Picker("日程类别", selection: $controller.session.forcedCategory) {
                         Text("AI 自动判断").tag(EventCategory?.none)
                         ForEach(EventCategory.allCases) { Text("指定为\($0.title)").tag(Optional($0)) }
-                    }.pickerStyle(.menu).tint(Notebook.accent).accessibilityIdentifier("importCategory")
+                    }.pickerStyle(.menu).tint(Notebook.controlInk).accessibilityIdentifier("importCategory")
                 }.disabled(isLoadingInput)
                 let actionLayout = dynamicTypeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
@@ -587,7 +587,7 @@ private struct SourceTextHeader: View {
                         .frame(minWidth: 44, maxWidth: 140, minHeight: 44, alignment: .trailing)
                 }
             }.contentShape(Rectangle())
-        }.buttonStyle(.plain).tint(Notebook.accent).foregroundStyle(Notebook.accent)
+        }.buttonStyle(.plain).tint(Notebook.accent).foregroundStyle(Notebook.controlInk)
             .disabled(isBusy)
             .accessibilityIdentifier("homeAPIProfile")
             .accessibilityLabel("解析接口").accessibilityValue(preferences.activeProfile?.name ?? "")

@@ -40,8 +40,9 @@ final class PasteReceiver: UIView {
         config.displayMode = compact ? .iconOnly : .iconAndLabel
         // UIPasteControl renders its own backdrop; transparent base colors can
         // become an opaque black fill after the system's highlight transition.
-        config.baseBackgroundColor = StoreCaptureStyle.isEnabled ? .white : (dark ? UIColor(red: 0.11, green: 0.14, blue: 0.17, alpha: 1) : UIColor(red: 248/255, green: 249/255, blue: 243/255, alpha: 1))
-        config.baseForegroundColor = compact ? UIColor(Notebook.accent) : (dark ? UIColor(red: 0.91, green: 0.94, blue: 0.89, alpha: 1) : UIColor(red: 40/255, green: 53/255, blue: 66/255, alpha: 1))
+        let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
+        config.baseBackgroundColor = UIColor(Notebook.surface).resolvedColor(with: traits)
+        config.baseForegroundColor = UIColor(compact ? Notebook.controlInk : Notebook.ink).resolvedColor(with: traits)
         let control = UIPasteControl(configuration: config)
         self.control = control
         control.target = self

@@ -265,8 +265,8 @@ struct CountdownWidgetContent: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             } else if isAccessory {
-                // The Watch keeps its compact two-row design.
-                accessory(entries: entry.hasSpecifiedDays ? [selection.primary, selection.secondary].compactMap { $0 } : entries, name: name!)
+                // Use all three Watch rows for days, without a group heading.
+                accessory(entries: entry.hasSpecifiedDays ? [selection.primary, selection.secondary].compactMap { $0 } : entries)
             } else if isSmall, let primary = selection.primary {
                 small(primary: primary, secondary: selection.secondary, name: name!)
             } else if entry.hasSpecifiedDays {
@@ -468,10 +468,9 @@ struct CountdownWidgetContent: View {
         }
     }
 
-    private func accessory(entries: [Countdown], name: String) -> some View {
+    private func accessory(entries: [Countdown]) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(name).font(.caption2).foregroundStyle(secondaryInk).lineLimit(1)
-            ForEach(Array(entries.prefix(2))) { value in
+            ForEach(Array(entries.prefix(3))) { value in
                 Link(destination: CountdownRoute(group: entry.routeGroup, id: value.id).url) {
                     HStack(spacing: 8) {
                         Text(value.title).font(CompanionStyle.handwriting(14)).lineLimit(1).foregroundStyle(ink)
