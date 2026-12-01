@@ -226,6 +226,7 @@ struct CountdownWidgetContent: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.widgetRenderingMode) private var renderingMode
+    @ScaledMetric(relativeTo: .body) private var titleScale: CGFloat = 1
     private var accent: Color { scheme == .dark ? CompanionStyle.lightBlue : CompanionStyle.blue }
     private var ink: Color { scheme == .dark ? Color(red: 0.91, green: 0.94, blue: 0.89) : Color(red: 0.16, green: 0.21, blue: 0.26) }
     private var isSmall: Bool {
@@ -321,7 +322,7 @@ struct CountdownWidgetContent: View {
                 CompanionUnderline().stroke(CompanionStyle.green, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                     .frame(height: 2).accessibilityHidden(true)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(secondary.title).font(CompanionStyle.handwriting(12)).lineLimit(1)
+                    Text(secondary.title).font(.system(size: 12 * titleScale)).lineLimit(1)
                     Spacer(minLength: 0)
                     shortCount(secondary).font(.system(size: 10, weight: .medium, design: .rounded))
                         .frame(maxWidth: 88, alignment: .trailing).fixedSize(horizontal: true, vertical: false).layoutPriority(1)
@@ -397,7 +398,8 @@ struct CountdownWidgetContent: View {
 
     private func title(_ value: Countdown, size: CGFloat, lines: Int = 1, reserveTitleSpace: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
-            Text(value.title).font(CompanionStyle.handwriting(size)).foregroundStyle(ink)
+            // WidgetKit can truncate mixed-script titles early with the bundled handwriting font.
+            Text(value.title).font(.system(size: size * titleScale)).foregroundStyle(ink)
                 .lineLimit(lines, reservesSpace: reserveTitleSpace)
                 .fixedSize(horizontal: false, vertical: true)
             if value.pinned { Image(systemName: "pin.fill").font(.system(size: 8)).foregroundStyle(secondaryInk) }
