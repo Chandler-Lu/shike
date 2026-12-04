@@ -39,7 +39,7 @@ final class CountdownSnapshotTests: XCTestCase {
         XCTAssertFalse(snapshot.accepts(snapshot)); XCTAssertTrue(snapshot.accepts(CountdownSnapshot(revision: 11)))
         snapshot.version = 2; XCTAssertThrowsError(try snapshot.validate())
     }
-    func testTimelineUsesCalendarDaysAcrossDSTAndExactTarget() {
+    func testWidgetTimelineUsesOnlyLocalMidnightsAcrossDST() {
         let zone = TimeZone(identifier: "America/New_York")!
         let now = CivilDate(year: 2026, month: 3, day: 8).date(in: zone)!
         var entry = Countdown(title: "周年", date: CivilDate(year: 2026, month: 3, day: 8))
@@ -47,7 +47,9 @@ final class CountdownSnapshotTests: XCTestCase {
         let dates = CountdownPresentation.timelineDates([entry], now: now, systemZone: zone)
         XCTAssertTrue(dates.contains(CivilDate(year: 2026, month: 3, day: 9).date(in: zone)!))
         XCTAssertTrue(dates.contains(now.addingTimeInterval(23 * 3600)))
-        XCTAssertTrue(dates.contains(CountdownDates.nextInstant(entry, onOrAfter: now)!.addingTimeInterval(1)))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        XCTAssertTrue(dates.dropFirst().allSatisfy { calendar.startOfDay(for: $0) == $0 })
         XCTAssertEqual(dates, Array(Set(dates)).sorted()); XCTAssertLessThanOrEqual(dates.count, 70)
     }
     func testDeepLinksRoundTripAndRejectOtherActions() {
@@ -144,7 +146,7 @@ final class CountdownSnapshotTests: XCTestCase {
         XCTAssertEqual(split.elapsed.map(\.id), [inclusive.id])
     }
 
-    func testExactTimeChangesSectionEvenWithinSameDay() {
+    func testPreciseCountdownStaysOnItsCalendarDayInWidgets() {
         let morning = CivilDate(year: 2026, month: 10, day: 14).date(in: zone)!
         var event = Countdown(title: "出发", date: CivilDate(year: 2026, month: 10, day: 14))
         event.timeZoneIdentifier = zone.identifier; event.targetTime = CountdownTime(hour: 12, minute: 30, second: 17)
@@ -153,10 +155,18 @@ final class CountdownSnapshotTests: XCTestCase {
         XCTAssertEqual(before.phase, .upcoming); XCTAssertEqual(before.time, "00:00:01")
         let after = CountdownDisplayValue(event, now: target.addingTimeInterval(1))
         XCTAssertEqual(after.phase, .elapsed); XCTAssertEqual(after.time, "00:00:01")
-        XCTAssertEqual(CountdownWidgetSelection([event], limitPerSection: 1, now: target.addingTimeInterval(1)).elapsed.count, 1)
-        XCTAssertTrue(CountdownPresentation.timelineDates([event], now: morning).contains(target.addingTimeInterval(1)))
+        for now in [morning.addingTimeInterval(-1), target.addingTimeInterval(-1), target.addingTimeInterval(1)] {
+            let value = CountdownDisplayValue.widgetDay(event, now: now)
+            XCTAssertEqual(value.label, now < morning ? "还有 1 天" : "就是今天")
+            XCTAssertNil(value.time)
+            XCTAssertEqual(CountdownWidgetSelection([event], limitPerSection: 1, now: now).upcoming.first?.id, event.id)
+        }
+        let tomorrow = CivilDate(year: 2026, month: 10, day: 15).date(in: zone)!
+        XCTAssertEqual(CountdownDisplayValue.widgetDay(event, now: tomorrow).label, "已经 1 天")
         event.recurrence = .yearly
         XCTAssertEqual(CountdownDisplayValue(event, now: target.addingTimeInterval(1)).phase, .upcoming)
+        XCTAssertEqual(CountdownDisplayValue.widgetDay(event, now: target.addingTimeInterval(1)).label, "就是今天")
+        XCTAssertEqual(CountdownDisplayValue.widgetDay(event, now: tomorrow).date, CivilDate(year: 2027, month: 10, day: 14))
     }
 
     func testNaturalDayClassificationChangesAtLocalMidnight() {

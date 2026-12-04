@@ -158,24 +158,24 @@ final class CompanionBackupTests: XCTestCase {
         XCTAssertTrue(entry.displayedEntries.isEmpty)
     }
 
-    func testWidgetDayPickerOffersResolvableEmptyChoiceEvenWhenSearching() async throws {
+    func testWidgetDayPickerOffersDefaultAndEmptyChoicesEvenWhenSearching() async throws {
         let query = CountdownDayQuery()
+        let choices = [CountdownDayEntity.automaticID, CountdownDayEntity.unselectedID]
         let suggestions = try await query.suggestedEntities()
-        XCTAssertEqual(suggestions.first?.id, CountdownDayEntity.unselectedID)
-        XCTAssertEqual(suggestions.first?.name, "留空")
-        let cleared = try await query.entities(for: [CountdownDayEntity.unselectedID])
-        XCTAssertEqual(cleared.first?.name, "留空")
+        XCTAssertEqual(suggestions.prefix(2).map(\.id), choices)
+        let resolved = try await query.entities(for: choices)
+        XCTAssertEqual(resolved.map(\.name), ["默认", "留空"])
         let search = try await query.entities(matching: "不存在的搜索词-\(UUID())")
-        XCTAssertEqual(search.map(\.id), [CountdownDayEntity.unselectedID])
+        XCTAssertEqual(search.map(\.id), choices)
         let initial = await query.defaultResult()
-        XCTAssertEqual(initial?.id, CountdownDayEntity.unselectedID)
+        XCTAssertEqual(initial?.id, CountdownDayEntity.automaticID)
         let deleted = UUID()
         let missing = try await query.entities(for: [deleted])
         XCTAssertEqual(missing.first?.id, deleted)
         XCTAssertEqual(missing.first?.name, "日子已删除")
     }
 
-    func testClearingEitherWidgetSlotKeepsOtherAndClearingBothRestoresGroup() {
+    func testEmptyWidgetSlotLimitsWholeWidgetToOneDay() {
         let now = Date.now, unselected = CountdownDayEntity.unselectedID
         let group = CountdownCategory(name: "生活")
         var grouped = Countdown(title: "在一起", date: CivilDate(now.addingTimeInterval(-520 * 86400)))
@@ -189,16 +189,49 @@ final class CompanionBackupTests: XCTestCase {
             XCTAssertEqual(entry.selection().primary?.id, grouped.id)
             XCTAssertNil(entry.selection().secondary)
         }
-        let emptySlots: [(UUID?, UUID?)] = [(unselected, unselected), (nil, unselected), (unselected, nil), (nil, nil)]
+        let automatic = CountdownDayEntity.automaticID
+        let emptySlots: [(UUID?, UUID?)] = [(unselected, unselected), (nil, unselected), (unselected, nil), (automatic, unselected), (unselected, automatic)]
         for (first, second) in emptySlots {
-            let entry = CountdownWidgetEntry(date: now, snapshot: snapshot, group: group.id.uuidString, countdownID: first, secondCountdownID: second)
+            let entry = CountdownWidgetEntry(date: now, snapshot: snapshot, group: "all", countdownID: first, secondCountdownID: second)
             XCTAssertFalse(entry.hasSpecifiedDays)
-            XCTAssertEqual(entry.routeGroup, group.id.uuidString)
-            XCTAssertEqual(entry.displayedEntries.map(\.id), [grouped.id])
+            XCTAssertEqual(entry.displayedEntries.map(\.id), [other.id])
+            XCTAssertNil(entry.selection(limitPerSection: 3).secondary)
         }
         let missing = CountdownWidgetEntry(date: now, snapshot: snapshot, group: "all", countdownID: UUID(), secondCountdownID: unselected)
         XCTAssertTrue(missing.hasSpecifiedDays)
         XCTAssertTrue(missing.displayedEntries.isEmpty)
+    }
+
+    func testAutomaticSlotFillsFromGroupAndReservesFixedPositionAtEverySize() {
+        let now = Date.now, automatic = CountdownDayEntity.automaticID
+        let group = CountdownCategory(name: "生活")
+        let grouped = (1...7).map { offset in
+            var day = Countdown(title: "期待\(offset)", date: CivilDate(now.addingTimeInterval(Double(offset) * 86400)))
+            day.categoryID = group.id
+            return day
+        }
+        let outside = Countdown(title: "组外指定", date: CivilDate(now))
+        let snapshot = CountdownSnapshot(entries: grouped + [outside], categories: [group])
+        for day in [grouped[0], outside] {
+            for slot in 0...1 {
+                let entry = CountdownWidgetEntry(date: now, snapshot: snapshot, group: group.id.uuidString,
+                                                 countdownID: slot == 0 ? day.id : automatic,
+                                                 secondCountdownID: slot == 1 ? day.id : automatic)
+                let ids = entry.displayedEntries.map(\.id)
+                XCTAssertEqual(ids[slot], day.id)
+                XCTAssertEqual(Set(ids), Set(grouped.map(\.id) + [day.id]))
+                XCTAssertEqual(Set(ids).count, ids.count)
+                XCTAssertEqual(entry.selection().primary?.id, ids[0])
+                XCTAssertEqual(entry.selection().secondary?.id, ids[1])
+                XCTAssertEqual(ids.prefix(6).count, 6)
+            }
+        }
+        let saved = CountdownWidgetEntry(date: now, snapshot: snapshot, group: group.id.uuidString)
+        let defaults = CountdownWidgetEntry(date: now, snapshot: snapshot, group: group.id.uuidString, countdownID: automatic, secondCountdownID: automatic)
+        XCTAssertTrue(defaults.usesGroupLayout)
+        XCTAssertEqual(defaults.displayedEntries, saved.displayedEntries)
+        let onlyFixed = CountdownWidgetEntry(date: now, snapshot: snapshot, group: "deleted-group", countdownID: automatic, secondCountdownID: outside.id)
+        XCTAssertEqual(onlyFixed.displayedEntries.map(\.id), [outside.id])
     }
 
     @MainActor func testSpecifiedDaysRenderInChosenOrderWithEqualMediumAndLargeCards() throws {
@@ -218,6 +251,23 @@ final class CompanionBackupTests: XCTestCase {
                 let image = try XCTUnwrap(renderer.uiImage)
                 let shot = XCTAttachment(image: image); shot.name = "specified-pair-\(name)-\(family)"; shot.lifetime = .keepAlways; add(shot)
             }
+        }
+    }
+    @MainActor func testMixedPreciseAndDefaultWidgetLayout() throws {
+        CompanionStyle.registerFont()
+        let now = CivilDate(year: 2026, month: 10, day: 14).date()!
+        var fixed = Countdown(title: "下一次，一起去看海", date: CivilDate(now))
+        fixed.targetTime = CountdownTime(hour: 13, minute: 14, second: 52)
+        let others = [("回家吃一顿饭", 12), ("开始新的生活", -30), ("在一起的日子", -1421), ("第一次远行", -290), ("每年的小小纪念", 46)]
+            .map { Countdown(title: $0.0, date: CivilDate(now.addingTimeInterval(Double($0.1) * 86400))) }
+        let snapshot = CountdownSnapshot(entries: [fixed] + others)
+        let entry = CountdownWidgetEntry(date: now, snapshot: snapshot, group: "all", countdownID: fixed.id, secondCountdownID: CountdownDayEntity.automaticID)
+        for (family, size) in [(WidgetFamily.systemMedium, CGSize(width: 338, height: 158)), (.systemLarge, CGSize(width: 338, height: 354))] {
+            let renderer = ImageRenderer(content: CountdownWidgetContent(entry: entry, family: family)
+                .padding(16).frame(width: size.width, height: size.height).background(CompanionPaper()))
+            renderer.scale = 2
+            let shot = XCTAttachment(image: try XCTUnwrap(renderer.uiImage))
+            shot.name = "mixed-default-\(family)"; shot.lifetime = .keepAlways; add(shot)
         }
     }
     #if !targetEnvironment(macCatalyst)

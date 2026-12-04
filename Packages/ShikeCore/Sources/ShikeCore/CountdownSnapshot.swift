@@ -74,7 +74,7 @@ public enum CountdownPresentation {
             return $0.id.uuidString < $1.id.uuidString
         }
     }
-    /// Bounded predictable changes, including local midnights and exact-time recurrences.
+    /// Widget counts and the year footer change at local midnights.
     public static func timelineDates(_ entries: [Countdown], now: Date, systemZone: TimeZone = .current) -> [Date] {
         var dates: Set<Date> = [now]
         let end = now.addingTimeInterval(7 * 86_400)
@@ -87,14 +87,15 @@ public enum CountdownPresentation {
                 dates.insert(next); day = next
             }
         }
-        for entry in entries where entry.targetTime != nil {
-            var cursor = now
-            for _ in 0..<8 {
-                guard let target = CountdownDates.nextInstant(entry, onOrAfter: cursor, systemZone: systemZone), target < end else { break }
-                cursor = target.addingTimeInterval(1); dates.insert(cursor)
-            }
-        }
         return Array(dates.sorted().prefix(70))
+    }
+}
+
+extension CountdownDisplayValue {
+    public static func widgetDay(_ entry: Countdown, now: Date, systemZone: TimeZone = .current) -> Self {
+        var day = entry
+        day.targetTime = nil
+        return Self(day, now: now, systemZone: systemZone)
     }
 }
 
@@ -110,25 +111,8 @@ public struct CountdownWidgetSelection: Sendable {
     public var remainingCount: Int { max(0, totalCount - visibleCount) }
     public init(_ entries: [Countdown], limitPerSection: Int, now: Date, systemZone: TimeZone = .current, preserveOrder: Bool = false) {
         let ordered = preserveOrder ? entries : CountdownPresentation.sorted(entries, now: now, systemZone: systemZone)
-        let values = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, CountdownDisplayValue($0, now: now, systemZone: systemZone)) })
-        func distance(_ entry: Countdown) -> Double {
-            let value = values[entry.id]!
-            // Natural-day events remain "today" all day, even closer to tomorrow's midnight.
-            if entry.targetTime == nil {
-                return Double(abs(CountdownDates.days(from: now, to: value.target, timeZone: entry.timeZone(system: systemZone)))) * 86_400
-            }
-            return abs(value.target.timeIntervalSince(now))
-        }
-        func section(_ elapsed: Bool) -> [Countdown] {
-            let matching = ordered.filter { (values[$0.id]!.phase == .elapsed) == elapsed }
-            if preserveOrder { return matching }
-            return matching.sorted {
-                if $0.pinned != $1.pinned { return $0.pinned }
-                let a = distance($0), b = distance($1)
-                return a != b ? a < b : $0.id.uuidString < $1.id.uuidString
-            }
-        }
-        let future = section(false), past = section(true)
+        let elapsedIDs = Set(ordered.filter { CountdownDisplayValue.widgetDay($0, now: now, systemZone: systemZone).phase == .elapsed }.map(\.id))
+        let future = ordered.filter { !elapsedIDs.contains($0.id) }, past = ordered.filter { elapsedIDs.contains($0.id) }
         let limit = max(0, limitPerSection)
         upcoming = Array(future.prefix(past.isEmpty ? limit * 2 : limit))
         elapsed = Array(past.prefix(future.isEmpty ? limit * 2 : limit))
@@ -137,7 +121,7 @@ public struct CountdownWidgetSelection: Sendable {
         if preserveOrder {
             secondary = ordered.dropFirst().first
         } else if let first = ordered.first {
-            secondary = (values[first.id]!.phase == .elapsed ? future.first : past.first)
+            secondary = (elapsedIDs.contains(first.id) ? future.first : past.first)
                 ?? ordered.first { $0.id != first.id }
         } else { secondary = nil }
     }

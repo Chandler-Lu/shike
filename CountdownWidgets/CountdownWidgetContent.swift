@@ -28,7 +28,9 @@ struct CountdownDayEntity: AppEntity {
     // Optional AppEntity pickers do not consistently offer a system Clear action.
     // Keep the UUID identifier type so existing widget configurations still resolve.
     static let unselectedID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
-    static var unselected: Self { .init(id: unselectedID, name: "留空", date: "不指定日子") }
+    static let automaticID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+    static var automatic: Self { .init(id: automaticID, name: "默认", date: "从所选分组自动补齐") }
+    static var unselected: Self { .init(id: unselectedID, name: "留空", date: "整个小组件只显示一个日子") }
     var id: UUID
     var name: String
     var date: String
@@ -36,7 +38,7 @@ struct CountdownDayEntity: AppEntity {
 }
 struct CountdownDayQuery: EntityStringQuery {
     private func choices() -> [CountdownDayEntity] {
-        [CountdownDayEntity.unselected] + ((try? CountdownSnapshotStorage.read())?.items ?? []).map {
+        [CountdownDayEntity.automatic, .unselected] + ((try? CountdownSnapshotStorage.read())?.items ?? []).map {
             CountdownDayEntity(id: $0.id, name: $0.title, date: $0.anchorDate.description)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
@@ -45,14 +47,14 @@ struct CountdownDayQuery: EntityStringQuery {
         return identifiers.map { id in values.first { $0.id == id } ?? .init(id: id, name: "日子已删除", date: "请重新选择") }
     }
     func suggestedEntities() async throws -> [CountdownDayEntity] { choices() }
-    func defaultResult() async -> CountdownDayEntity? { .unselected }
+    func defaultResult() async -> CountdownDayEntity? { .automatic }
     func entities(matching string: String) async throws -> [CountdownDayEntity] {
-        choices().filter { $0.id == CountdownDayEntity.unselectedID || string.isEmpty || $0.name.localizedStandardContains(string) }
+        choices().filter { $0.id == CountdownDayEntity.automaticID || $0.id == CountdownDayEntity.unselectedID || string.isEmpty || $0.name.localizedStandardContains(string) }
     }
 }
 struct CountdownWidgetIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "选择展示日子"
-    static var description = IntentDescription("可指定一或两个日子。小号与锁屏优先显示第一个，中号与大号平等展示。选择“留空”可取消指定；两个都留空时按分组自动选择。")
+    static var description = IntentDescription("可按顺序指定日子。选择“默认”会从所选分组补齐其余位置。任一项选择“留空”，整个小组件只显示一个日子。")
     @Parameter(title: "显示分组") var group: CountdownGroupEntity?
     @Parameter(title: "第一个日子（可选）") var countdown: CountdownDayEntity?
     @Parameter(title: "第二个日子（可选）") var secondCountdown: CountdownDayEntity?
@@ -66,21 +68,48 @@ struct CountdownWidgetEntry: TimelineEntry {
     var unavailable = false
     var countdownID: UUID? = nil
     var secondCountdownID: UUID? = nil
+    private var slotIDs: [UUID] { [countdownID, secondCountdownID].compactMap { $0 } }
     private var specifiedIDs: [UUID] {
-        var seen = Set<UUID>()
-        return [countdownID, secondCountdownID].compactMap { $0 }.filter {
-            $0 != CountdownDayEntity.unselectedID && seen.insert($0).inserted
-        }
+        slotIDs.filter { $0 != CountdownDayEntity.unselectedID && $0 != CountdownDayEntity.automaticID }
     }
     var hasSpecifiedDays: Bool { !specifiedIDs.isEmpty }
+    private var hasEmptySlot: Bool { slotIDs.contains(CountdownDayEntity.unselectedID) }
+    var usesGroupLayout: Bool { !hasSpecifiedDays && !hasEmptySlot }
+    private var groupEntries: [Countdown] { snapshot?.entries(in: group, now: date) ?? [] }
     var displayedEntries: [Countdown] {
-        if hasSpecifiedDays {
-            return specifiedIDs.compactMap { id in snapshot?.items.first { $0.id == id }?.countdown }
+        guard hasSpecifiedDays else {
+            return hasEmptySlot ? Array(groupEntries.prefix(1)) : groupEntries
         }
-        return snapshot?.entries(in: group, now: date) ?? []
+        var seen = Set<UUID>()
+        let fixed = specifiedIDs.filter { seen.insert($0).inserted }.compactMap { id in
+            snapshot?.items.first { $0.id == id }?.countdown
+        }
+        // A missing parameter alongside a fixed day is a legacy single-day configuration.
+        guard slotIDs.contains(CountdownDayEntity.automaticID) else { return fixed }
+        let candidates = groupEntries.filter { !seen.contains($0.id) }
+        guard let day = fixed.first, let firstCandidate = candidates.first else { return fixed + candidates }
+
+        // Keep the chosen slot and alternate directions when both are available.
+        let automaticFirst = countdownID == CountdownDayEntity.automaticID
+        let preferElapsed = automaticFirst ? CountdownDisplayValue.widgetDay(firstCandidate, now: date).phase == .elapsed
+                                           : CountdownDisplayValue.widgetDay(day, now: date).phase != .elapsed
+        let defaults = CountdownWidgetSelection(candidates, limitPerSection: candidates.count, now: date)
+        let (leading, trailing) = preferElapsed ? (defaults.elapsed, defaults.upcoming) : (defaults.upcoming, defaults.elapsed)
+        var result: [Countdown] = []
+        for index in 0..<max(leading.count, trailing.count) {
+            if index < leading.count { result.append(leading[index]) }
+            if index < trailing.count { result.append(trailing[index]) }
+        }
+        result.insert(day, at: automaticFirst ? 1 : 0)
+        return result
     }
-    func selection(limitPerSection: Int = 1) -> CountdownWidgetSelection {
-        CountdownWidgetSelection(displayedEntries, limitPerSection: limitPerSection, now: date, preserveOrder: hasSpecifiedDays)
+    func selection(from entries: [Countdown]? = nil, limitPerSection: Int = 1) -> CountdownWidgetSelection {
+        CountdownWidgetSelection(entries ?? displayedEntries, limitPerSection: limitPerSection, now: date, preserveOrder: hasSpecifiedDays)
+    }
+    var timelineDates: [Date] {
+        // Another candidate can become the first automatic day at its own midnight.
+        let candidates = hasEmptySlot && !hasSpecifiedDays ? groupEntries : displayedEntries
+        return CountdownPresentation.timelineDates(candidates, now: date)
     }
     var displayedName: String? { hasSpecifiedDays ? "指定日子" : snapshot?.name(for: group) }
     var routeGroup: String { hasSpecifiedDays ? "all" : group }
@@ -103,9 +132,7 @@ struct CountdownWidgetProvider: AppIntentTimelineProvider {
     }
     func timeline(for configuration: CountdownWidgetIntent, in context: Context) async -> Timeline<CountdownWidgetEntry> {
         let value = load(configuration)
-        let entries = value.displayedEntries
-        let dates = CountdownPresentation.timelineDates(entries, now: value.date)
-        return Timeline(entries: dates.map { .init(date: $0, snapshot: value.snapshot, group: value.group, unavailable: value.unavailable, countdownID: value.countdownID, secondCountdownID: value.secondCountdownID) }, policy: .atEnd)
+        return Timeline(entries: value.timelineDates.map { .init(date: $0, snapshot: value.snapshot, group: value.group, unavailable: value.unavailable, countdownID: value.countdownID, secondCountdownID: value.secondCountdownID) }, policy: .atEnd)
     }
     func recommendations() -> [AppIntentRecommendation<CountdownWidgetIntent>] {
         #if os(watchOS)
@@ -145,9 +172,6 @@ struct CountdownWidgetView: View {
 struct CountdownLockScreenContent: View {
     let entry: CountdownWidgetEntry
     let family: WidgetFamily
-    private var selection: CountdownWidgetSelection {
-        entry.selection()
-    }
     private var emptyMessage: String {
         if entry.unavailable { return "打开拾刻计划重试" }
         if entry.snapshot == nil { return "打开拾刻计划添加日子" }
@@ -156,18 +180,13 @@ struct CountdownLockScreenContent: View {
         return "这个分组还没有日子"
     }
     var body: some View {
+        let selection = entry.selection()
         Group {
             if let primary = selection.primary {
-                let value = CountdownDisplayValue(primary, now: entry.date)
+                let value = CountdownDisplayValue.widgetDay(primary, now: entry.date)
                 switch family {
                 case .accessoryInline:
-                    if primary.targetTime != nil {
-                        Label {
-                            Text("\(value.status) ") + Text(value.target, style: .timer) + Text(" · \(primary.title)")
-                        } icon: { Image(systemName: value.phase == .elapsed ? "heart" : "calendar") }
-                    } else {
-                        Label("\(countLabel(primary)) · \(primary.title)", systemImage: value.phase == .elapsed ? "heart" : "calendar")
-                    }
+                    Label("\(value.label) · \(primary.title)", systemImage: value.phase == .elapsed ? "heart" : "calendar")
                 case .accessoryCircular:
                     ZStack {
                         AccessoryWidgetBackground()
@@ -182,18 +201,12 @@ struct CountdownLockScreenContent: View {
                 default:
                     VStack(alignment: .leading, spacing: 3) {
                         Text(primary.title).font(.headline).lineLimit(1).widgetAccentable()
-                        HStack(alignment: .firstTextBaseline, spacing: 5) {
-                            if primary.targetTime != nil {
-                                Text(value.status).font(.caption2)
-                                Text(value.target, style: .timer).monospacedDigit().font(.system(size: 20, weight: .semibold, design: .rounded))
-                            } else {
-                                Text(countLabel(primary)).font(.system(size: 21, weight: .semibold, design: .rounded)).monospacedDigit()
-                            }
-                        }.lineLimit(1).minimumScaleFactor(0.6)
+                        Text(value.label).font(.system(size: 21, weight: .semibold, design: .rounded)).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.6)
                         if let secondary = selection.secondary {
                             HStack(spacing: 4) {
                                 Text(secondary.title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                                Text(countLabel(secondary)).lineLimit(1).fixedSize()
+                                Text(CountdownDisplayValue.widgetDay(secondary, now: entry.date).label).lineLimit(1).fixedSize()
                             }.font(.caption2)
                         } else {
                             Text(value.date.description + (primary.calendar == .chinese ? " · 农历" : ""))
@@ -213,10 +226,6 @@ struct CountdownLockScreenContent: View {
         .foregroundStyle(.primary)
         .privacySensitive()
         .widgetURL(CountdownRoute(group: entry.routeGroup, id: selection.primary?.id).url)
-    }
-    private func countLabel(_ countdown: Countdown) -> String {
-        let value = CountdownDisplayValue(countdown, now: entry.date)
-        return value.phase == .today ? "就是今天" : "\(value.status) \(value.days) 天"
     }
 }
 #endif
@@ -257,7 +266,7 @@ struct CountdownWidgetContent: View {
         let snapshot = entry.snapshot
         let name = entry.displayedName
         let entries = entry.displayedEntries
-        let selection = entry.selection(limitPerSection: sectionLimit)
+        let selection = entry.selection(from: entries, limitPerSection: sectionLimit)
         VStack(alignment: .leading, spacing: isSmall ? 5 : 8) {
             if snapshot == nil || name == nil || entries.isEmpty {
                 Label("拾刻计划 · 倒数日", systemImage: "heart.text.clipboard").font(.caption)
@@ -267,21 +276,14 @@ struct CountdownWidgetContent: View {
                 Spacer(minLength: 0)
             } else if isAccessory {
                 // Use all three Watch rows for days, without a group heading.
-                accessory(entries: entry.hasSpecifiedDays ? [selection.primary, selection.secondary].compactMap { $0 } : entries)
+                accessory(entries: entries)
             } else if isSmall, let primary = selection.primary {
                 small(primary: primary, secondary: selection.secondary, name: name!)
-            } else if entry.hasSpecifiedDays {
-                header(name: name!, total: entries.count)
-                specified(entries).frame(maxHeight: .infinity)
-                yearFooter()
             } else {
-                header(name: name!, total: entries.count)
-                if !selection.upcoming.isEmpty && !selection.elapsed.isEmpty {
-                    HStack(alignment: .top, spacing: 12) {
-                        section(selection.upcoming, elapsed: false)
-                        Rectangle().fill(ink.opacity(0.12)).frame(width: 1).accessibilityHidden(true)
-                        section(selection.elapsed, elapsed: true)
-                    }.frame(maxHeight: .infinity)
+                if !entry.usesGroupLayout {
+                    dayCards(Array(entries.prefix(sectionLimit * 2))).frame(maxHeight: .infinity)
+                } else if !selection.upcoming.isEmpty && !selection.elapsed.isEmpty {
+                    dayColumns(selection.upcoming, selection.elapsed, inlineStatus: false)
                 } else {
                     singleSection(selection.upcoming.isEmpty ? selection.elapsed : selection.upcoming,
                                   elapsed: selection.upcoming.isEmpty)
@@ -295,19 +297,8 @@ struct CountdownWidgetContent: View {
         .widgetURL(CountdownRoute(group: entry.routeGroup, id: isSmall ? selection.primary?.id : nil).url)
     }
 
-    private func header(name: String, total: Int) -> some View {
-        Link(destination: CountdownRoute(group: entry.routeGroup).url) {
-            HStack(spacing: 4) {
-                Image(systemName: "book.closed").font(.system(size: 10))
-                Text(name).lineLimit(1)
-                Spacer(minLength: 2)
-                Text("\(total) 个日子").lineLimit(1).fixedSize()
-            }.font(.system(size: 11)).foregroundStyle(secondaryInk)
-        }.buttonStyle(.plain)
-    }
-
     private func small(primary: Countdown, secondary: Countdown?, name: String) -> some View {
-        let value = CountdownDisplayValue(primary, now: entry.date)
+        let value = CountdownDisplayValue.widgetDay(primary, now: entry.date)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(name).lineLimit(1)
@@ -332,44 +323,90 @@ struct CountdownWidgetContent: View {
         }
     }
 
-    private func specified(_ entries: [Countdown]) -> some View {
-        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
-        return layout {
-            ForEach(entries) { value in
-                Link(destination: CountdownRoute(group: entry.routeGroup, id: value.id).url) {
-                    VStack(alignment: .leading, spacing: isLarge ? 6 : 3) {
-                        title(value, size: isLarge ? 22 : 16, lines: isLarge ? 2 : 1)
-                        dayCount(value, size: isLarge ? 40 : 30, inlineStatus: true)
-                        dateCaption(value, showCalendar: true)
+    @ViewBuilder private func dayCards(_ entries: [Countdown]) -> some View {
+        if entries.count == 1 || (isLarge && entries.count == 2) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(entries.indices, id: \.self) { index in
+                    if startsSection(entries, at: index) {
+                        sectionHeading(elapsed: isElapsed(entries[index]))
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                    dayCard(entries[index], titleSize: isLarge ? 22 : 16, countSize: isLarge ? 44 : 32, inlineStatus: true)
+                }
+            }
+        } else {
+            let pairs = stride(from: 0, to: entries.count, by: 2)
+            dayColumns(pairs.map { entries[$0] }, pairs.compactMap { $0 + 1 < entries.count ? entries[$0 + 1] : nil }, inlineStatus: true)
+        }
+    }
+
+    private func dayCard(_ value: Countdown, titleSize: CGFloat, countSize: CGFloat, inlineStatus: Bool) -> some View {
+        Link(destination: CountdownRoute(group: entry.routeGroup, id: value.id).url) {
+            VStack(alignment: .leading, spacing: 3) {
+                title(value, size: titleSize, lines: 2)
+                ZStack(alignment: Alignment(horizontal: .leading, vertical: .firstTextBaseline)) {
+                    Text("0").font(CompanionStyle.handwriting(countSize)).hidden().accessibilityHidden(true)
+                    dayCount(value, size: countSize, inlineStatus: inlineStatus)
+                }
+                dateCaption(value, showCalendar: inlineStatus || isLarge)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    private func isElapsed(_ day: Countdown) -> Bool {
+        CountdownDisplayValue.widgetDay(day, now: entry.date).phase == .elapsed
+    }
+
+    private func startsSection(_ column: [Countdown], at row: Int) -> Bool {
+        column.indices.contains(row) && (row == 0 || isElapsed(column[row]) != isElapsed(column[row - 1]))
+    }
+
+    private func dayColumns(_ left: [Countdown], _ right: [Countdown], inlineStatus: Bool) -> some View {
+        Grid(alignment: .topLeading, horizontalSpacing: inlineStatus ? 12 : 24, verticalSpacing: isLarge ? 7 : 4) {
+            ForEach(0..<max(left.count, right.count), id: \.self) { row in
+                if startsSection(left, at: row) || startsSection(right, at: row) {
+                    GridRow {
+                        if left.indices.contains(row), right.indices.contains(row), isElapsed(left[row]) == isElapsed(right[row]) {
+                            sectionHeading(elapsed: isElapsed(left[row])).gridCellColumns(2)
+                        } else {
+                            columnHeading(left, row: row)
+                            columnHeading(right, row: row)
+                        }
+                    }
+                }
+                GridRow(alignment: .top) {
+                    sectionCell(left, row: row, inlineStatus: inlineStatus)
+                    sectionCell(right, row: row, inlineStatus: inlineStatus)
+                }
+            }
+        }
+        .overlay {
+            if !inlineStatus {
+                Rectangle().fill(ink.opacity(0.12)).frame(width: 1).accessibilityHidden(true).allowsHitTesting(false)
             }
         }
     }
 
-    private func section(_ values: [Countdown], elapsed: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            sectionHeading(elapsed: elapsed)
-            ForEach(values) { value in
-                Link(destination: CountdownRoute(group: entry.routeGroup, id: value.id).url) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        title(value, size: isLarge ? 15 : 16, lines: isLarge ? 2 : 1, reserveTitleSpace: isLarge)
-                        dayCount(value, size: isLarge ? 24 : 30, inlineStatus: false)
-                        dateCaption(value, showCalendar: isLarge)
-                    }.padding(.vertical, isLarge ? 2 : 0)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                    .overlay(alignment: .bottom) {
-                        if isLarge && value.id != values.last?.id {
-                            CompanionUnderline().stroke(ink.opacity(0.13), lineWidth: 0.8).frame(height: 1).accessibilityHidden(true)
-                        }
+    @ViewBuilder private func columnHeading(_ values: [Countdown], row: Int) -> some View {
+        if row < values.count {
+            sectionHeading(elapsed: isElapsed(values[row]))
+        } else {
+            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]).accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder private func sectionCell(_ values: [Countdown], row: Int, inlineStatus: Bool) -> some View {
+        if row < values.count {
+            dayCard(values[row], titleSize: 16, countSize: isLarge ? 26 : 30, inlineStatus: inlineStatus)
+                .overlay(alignment: .bottom) {
+                    if !inlineStatus && row + 1 < values.count {
+                        CompanionUnderline().stroke(ink.opacity(0.13), lineWidth: 0.8).frame(height: 1).accessibilityHidden(true)
                     }
-            }
-            if !isLarge { Spacer(minLength: 0) }
-        }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+        } else {
+            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]).accessibilityHidden(true)
+        }
     }
 
     private func singleSection(_ values: [Countdown], elapsed: Bool) -> some View {
@@ -396,25 +433,20 @@ struct CountdownWidgetContent: View {
             .lineLimit(1).minimumScaleFactor(0.8).widgetAccentable()
     }
 
-    private func title(_ value: Countdown, size: CGFloat, lines: Int = 1, reserveTitleSpace: Bool = false) -> some View {
+    private func title(_ value: Countdown, size: CGFloat, lines: Int = 1) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
             // WidgetKit can truncate mixed-script titles early with the bundled handwriting font.
             Text(value.title).font(.system(size: size * titleScale)).foregroundStyle(ink)
-                .lineLimit(lines, reservesSpace: reserveTitleSpace)
+                .lineLimit(lines)
                 .fixedSize(horizontal: false, vertical: true)
             if value.pinned { Image(systemName: "pin.fill").font(.system(size: 8)).foregroundStyle(secondaryInk) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func dayCount(_ countdown: Countdown, size: CGFloat, inlineStatus: Bool) -> some View {
-        let value = CountdownDisplayValue(countdown, now: entry.date)
+        let value = CountdownDisplayValue.widgetDay(countdown, now: entry.date)
         return Group {
-            if countdown.targetTime != nil {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(value.status).font(.system(size: 10))
-                    Text(value.target, style: .timer).font(.system(size: size * 0.65, weight: .medium, design: .rounded)).monospacedDigit()
-                }
-            } else if value.phase == .today {
+            if value.phase == .today {
                 Text(value.status).font(CompanionStyle.handwriting(size * 0.7))
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -430,21 +462,13 @@ struct CountdownWidgetContent: View {
     }
 
     private func shortCount(_ countdown: Countdown) -> some View {
-        let value = CountdownDisplayValue(countdown, now: entry.date)
-        return Group {
-            if countdown.targetTime != nil {
-                HStack(spacing: 2) {
-                    Text(value.phase == .elapsed ? "已过" : "还有")
-                    Text(value.target, style: .timer).monospacedDigit()
-                }
-            } else {
-                Text(value.phase == .today ? "今天" : "\(value.phase == .elapsed ? "已" : "余")\(value.days)天")
-            }
-        }.foregroundStyle(value.phase == .elapsed ? memoryColor : accent).lineLimit(1).minimumScaleFactor(0.7)
+        let value = CountdownDisplayValue.widgetDay(countdown, now: entry.date)
+        return Text(value.phase == .today ? "今天" : "\(value.phase == .elapsed ? "已" : "余")\(value.days)天")
+            .foregroundStyle(value.phase == .elapsed ? memoryColor : accent).lineLimit(1).minimumScaleFactor(0.7)
     }
 
     private func dateCaption(_ countdown: Countdown, showCalendar: Bool) -> some View {
-        let value = CountdownDisplayValue(countdown, now: entry.date)
+        let value = CountdownDisplayValue.widgetDay(countdown, now: entry.date)
         let suffix = showCalendar && countdown.calendar == .chinese ? " · 农历" : ""
         return Text(value.date.description + suffix)
             .font(.system(size: 10)).monospacedDigit().foregroundStyle(secondaryInk).lineLimit(1).minimumScaleFactor(0.8)
@@ -477,7 +501,9 @@ struct CountdownWidgetContent: View {
                     HStack(spacing: 8) {
                         Text(value.title).font(CompanionStyle.handwriting(14)).lineLimit(1).foregroundStyle(ink)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        CompanionCount(entry: value, now: entry.date).foregroundStyle(accent).widgetAccentable()
+                        Text(CountdownDisplayValue.widgetDay(value, now: entry.date).label)
+                            .font(.system(.subheadline, design: .rounded, weight: .semibold)).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(accent).widgetAccentable()
                     }.frame(maxHeight: .infinity)
                 }.buttonStyle(.plain)
             }
